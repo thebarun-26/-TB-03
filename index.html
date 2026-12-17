@@ -461,6 +461,7 @@
       pointer-events: none;
     }
     .slot-cell.drop-valid { background: rgba(37, 99, 235, 0.22) !important; box-shadow: inset 0 0 0 2px #2563eb; }
+    .slot-cell.drop-copy { background: rgba(15, 118, 110, 0.22) !important; box-shadow: inset 0 0 0 2px #0f766e; }
     .slot-cell.drop-warn { background: rgba(220, 38, 38, 0.22) !important; box-shadow: inset 0 0 0 2px #dc2626; }
 
     .add-plus {
@@ -845,6 +846,64 @@
       cursor: pointer;
     }
 
+    /* Booking Action Mode Switcher (Edit/Move vs Keep+Add) */
+    .booking-mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 8px;
+      padding: 4px;
+      background: #f1f5f9;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .booking-mode-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 7px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 800;
+      text-align: center;
+      transition: 0.15s;
+    }
+    .booking-mode-btn:hover { background: rgba(255,255,255,0.65); color: var(--text); }
+    .booking-mode-btn.active-edit {
+      background: #fff;
+      border-color: #93c5fd;
+      color: var(--primary);
+      box-shadow: 0 1px 2px rgba(15,23,42,0.08);
+    }
+    .booking-mode-btn.active-add {
+      background: #fff;
+      border-color: #5eead4;
+      color: var(--teal);
+      box-shadow: 0 1px 2px rgba(15,23,42,0.08);
+    }
+    .booking-mode-banner {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 7px 10px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .booking-mode-banner.mode-edit {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+    }
+    .booking-mode-banner.mode-add {
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      color: #115e59;
+    }
+
     /* Slot availability hint in booking modal */
     .slot-status-hint {
       font-size: 11px;
@@ -1030,7 +1089,7 @@
         <span><i class="legend-dot" style="background:#f8d7da; border-color:#e5a3ab;"></i>완료</span>
         <span><i class="legend-dot" style="background:#fef2f2; border-color:#f87171;"></i>노쇼</span>
         <span><i class="legend-dot" style="background:#cbd5e1;"></i>휴진/마감</span>
-        <span class="print-hide" style="color:var(--primary); font-weight:700;">💡 예약 카드를 끌어서 다른 시간대로 이동 가능</span>
+        <span class="print-hide" style="color:var(--primary); font-weight:700;">💡 드래그=이동 · Ctrl+드래그=기존 유지+복사 추가 · 클릭=이동/추가 선택</span>
       </div>
       <div id="miniDayCounts" style="font-weight:700; color:#334155;"></div>
     </div>
@@ -1269,8 +1328,19 @@
       <button class="btn-xs" onclick="closeModal('bookingModal')">닫기</button>
     </div>
 
+    <div id="bookingModeSection" style="display:none;">
+      <div class="booking-mode-tabs">
+        <button type="button" class="booking-mode-btn active-edit" id="modeBtnEdit" onclick="setBookingActionMode('edit')">✏️ 기존 예약 이동 · 수정</button>
+        <button type="button" class="booking-mode-btn" id="modeBtnAdd" onclick="setBookingActionMode('add')">➕ 기존 유지 + 예약 추가</button>
+      </div>
+      <div class="booking-mode-banner mode-edit" id="bookingModeBanner">
+        <span id="bookingModeDesc"></span>
+        <button type="button" class="btn-xs" id="btnClearPatientForAdd" style="display:none;" onclick="clearPatientForAddMode()">다른 환자로 입력</button>
+      </div>
+    </div>
+
     <div id="quickStatusSection" style="display:none;">
-      <div style="font-size:11px; font-weight:800; color:var(--muted); margin-bottom:4px;">원클릭 상태 변경</div>
+      <div style="font-size:11px; font-weight:800; color:var(--muted); margin-bottom:4px;">원클릭 상태 변경 (기존 예약)</div>
       <div class="quick-status-bar">
         <button type="button" class="btn-xs" onclick="instantStatus('예약')">예약</button>
         <button type="button" class="btn-xs" style="background:#f8d7da;" onclick="instantStatus('완료')">✓ 완료(분홍)</button>
@@ -1281,6 +1351,7 @@
 
     <form id="bookingForm" onsubmit="saveBooking(event)">
       <input type="hidden" id="editId" />
+      <input type="hidden" id="bookingActionMode" value="new" />
       <div class="form-grid">
         <div class="form-field">
           <label>예약일자 *</label>
@@ -1339,10 +1410,9 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" id="btnDeleteBooking" class="btn-danger" style="display:none;" onclick="deleteCurrentBooking()">삭제</button>
-        <button type="button" id="btnAddSameSlot" style="margin-right:auto; display:none;" onclick="addBookingSameSlot()">+ 동시간 추가</button>
+        <button type="button" id="btnDeleteBooking" class="btn-danger" style="margin-right:auto; display:none;" onclick="deleteCurrentBooking()">기존 예약 삭제</button>
         <button type="button" onclick="closeModal('bookingModal')">취소</button>
-        <button type="submit" class="btn-primary">저장하기</button>
+        <button type="submit" id="btnSaveBooking" class="btn-primary">저장하기</button>
       </div>
     </form>
   </div>
@@ -2370,8 +2440,8 @@
         const t = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
         updateAutosaveLabel(`DB 자동저장 ${t}`, false);
       } else if (!lsSaved && !idbSaved) {
-        updateAutosaveLabel("⚠️ 저장 차단됨(임베드 제한)", true);
-        showToast("브라우저가 로컬 저장을 차단했습니다. 크롬 쿠키 허용 또는 단독 HTML 열기를 사용하세요.");
+        updateAutosaveLabel("⚠️ 저장 차단됨(브라우저 제한)", true);
+        showToast("브라우저가 로컬 저장을 차단했습니다. 일반 크롬 창에서 접속해주세요.");
       }
     });
 
@@ -2439,7 +2509,7 @@
     if (!storageOk.ls) {
       const canWriteIdb = await saveToIDB({ savedAt: lastSavedTs || Date.now(), data: state });
       if (!canWriteIdb) {
-        updateAutosaveLabel("⚠️ 저장 차단됨(임베드 제한)", true);
+        updateAutosaveLabel("⚠️ 저장 차단됨(브라우저 제한)", true);
       } else {
         updateAutosaveLabel("DB 자동저장 준비됨", false);
       }
@@ -2718,8 +2788,8 @@
   }
 
   function clearDropHighlights() {
-    document.querySelectorAll(".slot-cell.drop-valid, .slot-cell.drop-warn").forEach(el => {
-      el.classList.remove("drop-valid", "drop-warn");
+    document.querySelectorAll(".slot-cell.drop-valid, .slot-cell.drop-copy, .slot-cell.drop-warn").forEach(el => {
+      el.classList.remove("drop-valid", "drop-copy", "drop-warn");
     });
   }
 
@@ -2732,7 +2802,7 @@
 
   function onCardDragStart(e, bookingId) {
     draggingBookingId = bookingId;
-    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.effectAllowed = "copyMove";
     e.dataTransfer.setData("text/plain", bookingId);
     e.currentTarget.classList.add("dragging");
     setTimeout(() => document.body.classList.add("is-dragging"), 0);
@@ -2748,7 +2818,8 @@
   function onSlotDragOver(e) {
     if (!draggingBookingId) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
+    const isCopy = !!(e.ctrlKey || e.metaKey);
+    e.dataTransfer.dropEffect = isCopy ? "copy" : "move";
 
     const cell = e.currentTarget;
     const part = cell.dataset.part;
@@ -2765,8 +2836,12 @@
 
     const span = getPreviewSpanForMove(booking, part);
     const { overflows, blockedReason } = checkRangeConflict(date, section.slots, part, startIdx, span);
-    const overlaps = state.settings.tab1.preventOverlap ? getOverlappingBookings(date, part, time, span, booking.id) : [];
-    const cls = (overflows || blockedReason || overlaps.length > 0) ? "drop-warn" : "drop-valid";
+    const overlaps = state.settings.tab1.preventOverlap
+      ? getOverlappingBookings(date, part, time, span, isCopy ? null : booking.id)
+      : [];
+    const cls = (overflows || blockedReason || overlaps.length > 0)
+      ? "drop-warn"
+      : (isCopy ? "drop-copy" : "drop-valid");
 
     clearDropHighlights();
     const colEl = cell.parentElement;
@@ -2778,7 +2853,14 @@
   }
 
   function executeCardMove(booking, targetPart, targetTime) {
-    lastMoveSnapshot = { id: booking.id, part: booking.part, time: booking.time, subItem: booking.subItem, staff: booking.staff };
+    lastMoveSnapshot = {
+      type: "move",
+      id: booking.id,
+      part: booking.part,
+      time: booking.time,
+      subItem: booking.subItem,
+      staff: booking.staff
+    };
     const prevPart = booking.part;
     booking.part = targetPart;
     booking.time = targetTime;
@@ -2794,11 +2876,45 @@
     showToast(`${booking.name}님 예약이 [${targetPart} ${targetTime}](으)로 이동되었습니다.`, true);
   }
 
+  function executeCardCopy(booking, targetPart, targetTime) {
+    let subItem = booking.subItem || "";
+    let staff = booking.staff || "";
+    if (booking.part !== targetPart) {
+      const dept = getDeptByName(targetPart);
+      const validSubs = (dept && dept.subItems) ? dept.subItems.map(s => s.name) : [];
+      if (!validSubs.includes(subItem)) subItem = validSubs[0] || "";
+      if (dept && dept.defaultStaff) staff = dept.defaultStaff;
+    }
+
+    const copyRec = {
+      id: "B" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+      date: getSelectedDate(),
+      part: targetPart,
+      subItem,
+      time: targetTime,
+      chartNo: booking.chartNo || "",
+      name: booking.name || "",
+      phone: booking.phone || "",
+      staff,
+      note: booking.note || "",
+      status: "예약",
+      isFirst: false,
+      isSameDay: !!booking.isSameDay
+    };
+
+    state.bookings.push(copyRec);
+    lastMoveSnapshot = { type: "copy", newId: copyRec.id };
+    saveState({ skipMeta: true, booking: copyRec });
+    renderAll();
+    showToast(`기존 예약 유지 + ${copyRec.name}님 예약이 [${targetPart} ${targetTime}]에 추가되었습니다.`, true);
+  }
+
   function onSlotDrop(e) {
     e.preventDefault();
     clearDropHighlights();
     document.body.classList.remove("is-dragging");
 
+    const isCopy = !!(e.ctrlKey || e.metaKey);
     const bookingId = e.dataTransfer.getData("text/plain") || draggingBookingId;
     draggingBookingId = null;
     if (!bookingId) return;
@@ -2811,7 +2927,7 @@
     const targetTime = cell.dataset.time;
     const secId = cell.dataset.sec;
     const startIdx = Number(cell.dataset.idx);
-    if (booking.part === targetPart && booking.time === targetTime) return;
+    if (!isCopy && booking.part === targetPart && booking.time === targetTime) return;
 
     const date = getSelectedDate();
     const sched = getDaySchedule(date);
@@ -2820,41 +2936,49 @@
 
     const span = getPreviewSpanForMove(booking, targetPart);
     if (state.settings.tab1.preventOverlap) {
-      const overlaps = getOverlappingBookings(date, targetPart, targetTime, span, booking.id);
+      const overlaps = getOverlappingBookings(date, targetPart, targetTime, span, isCopy ? null : booking.id);
       if (overlaps.length > 0) {
         const names = overlaps.map(x => `${x.name}(${x.time})`).join(", ");
-        showAlert(`[${targetPart} ${targetTime}] 시간대에 이미 예약(${names})이 차 있어 이동할 수 없습니다.\n(동시간 중복 허용은 1번 탭 설정에서 변경 가능)`, "예약 중복 차단");
+        const actionLabel = isCopy ? "추가" : "이동";
+        showAlert(`[${targetPart} ${targetTime}] 시간대에 이미 예약(${names})이 차 있어 ${actionLabel}할 수 없습니다.\n(동시간 중복 허용은 1번 탭 설정에서 변경 가능)`, "예약 중복 차단");
         return;
       }
     }
 
     const { overflows, blockedReason } = checkRangeConflict(date, section.slots, targetPart, startIdx, span);
+    const runAction = () => isCopy ? executeCardCopy(booking, targetPart, targetTime) : executeCardMove(booking, targetPart, targetTime);
+    const actionLabel = isCopy ? "복사 추가" : "이동";
+
     if (blockedReason) {
-      showConfirm(`[${targetPart} ${targetTime}] 구간에 "${blockedReason}" 마감 시간대가 포함되어 있습니다. 그래도 이동할까요?`, () => {
-        executeCardMove(booking, targetPart, targetTime);
-      }, "마감 구간 이동 확인");
+      showConfirm(`[${targetPart} ${targetTime}] 구간에 "${blockedReason}" 마감 시간대가 포함되어 있습니다. 그래도 ${actionLabel}할까요?`, runAction, `마감 구간 ${actionLabel} 확인`);
       return;
     }
     if (overflows) {
-      showConfirm(`선택한 시간(${targetTime})이 해당 진료 세션 종료 시각을 초과합니다. 그래도 이동할까요?`, () => {
-        executeCardMove(booking, targetPart, targetTime);
-      }, "시간 초과 확인");
+      showConfirm(`선택한 시간(${targetTime})이 해당 진료 세션 종료 시각을 초과합니다. 그래도 ${actionLabel}할까요?`, runAction, `시간 초과 ${actionLabel} 확인`);
       return;
     }
-    executeCardMove(booking, targetPart, targetTime);
+    runAction();
   }
 
   function undoLastMove() {
     if (!lastMoveSnapshot) return;
-    const b = state.bookings.find(x => x.id === lastMoveSnapshot.id);
-    if (b) {
-      b.part = lastMoveSnapshot.part;
-      b.time = lastMoveSnapshot.time;
-      b.subItem = lastMoveSnapshot.subItem;
-      b.staff = lastMoveSnapshot.staff;
-      saveState({ skipMeta: true, booking: b });
+    if (lastMoveSnapshot.type === "copy" && lastMoveSnapshot.newId) {
+      const delId = lastMoveSnapshot.newId;
+      state.bookings = state.bookings.filter(x => x.id !== delId);
+      saveState({ skipMeta: true, deletedBookingId: delId });
       renderAll();
-      showToast("이전 위치로 되돌렸습니다.", false);
+      showToast("방금 복사 추가한 예약을 취소했습니다.", false);
+    } else {
+      const b = state.bookings.find(x => x.id === lastMoveSnapshot.id);
+      if (b) {
+        b.part = lastMoveSnapshot.part;
+        b.time = lastMoveSnapshot.time;
+        b.subItem = lastMoveSnapshot.subItem;
+        b.staff = lastMoveSnapshot.staff;
+        saveState({ skipMeta: true, booking: b });
+        renderAll();
+        showToast("이전 위치로 되돌렸습니다.", false);
+      }
     }
     lastMoveSnapshot = null;
   }
@@ -2957,7 +3081,7 @@
               <div class="booking-card status-${esc(b.status)} ${firstCls} ${matchSearch ? "search-hit" : ""}"
                    draggable="true"
                    style="top:${topPx}px; height:${heightPx}px; left:calc(${leftPct}% + 1px); width:calc(${widthPct}% - 2px);"
-                   title="${esc(b.time)} ${esc(b.part)} ${esc(b.subItem || "")} · ${esc(b.chartNo)} ${esc(b.name)}"
+                   title="${esc(b.time)} ${esc(b.part)} ${esc(b.subItem || "")} · ${esc(b.chartNo)} ${esc(b.name)} (드래그: 이동 / Ctrl+드래그: 기존 유지+복사 추가)"
                    ondragstart="onCardDragStart(event, '${escJsAttr(b.id)}')"
                    ondragend="onCardDragEnd(event)"
                    onclick="event.stopPropagation(); openBookingModal('${escJsAttr(b.id)}')">
@@ -3579,7 +3703,7 @@
     document.getElementById("fPhone").value = phone === "-" ? "" : phone;
   }
 
-  // ==================== BOOKING MODAL ====================
+  // ==================== BOOKING MODAL (EDIT/MOVE vs KEEP+ADD) ====================
   function populatePartSelect(selId, includeGroups = false) {
     const sel = document.getElementById(selId);
     const depts = getAllDepartments();
@@ -3611,11 +3735,17 @@
     if (selectedVal && list.includes(selectedVal)) sel.value = selectedVal;
   }
 
+  function getBookingExcludeId() {
+    const mode = document.getElementById("bookingActionMode").value;
+    const editId = document.getElementById("editId").value || null;
+    return mode === "edit" ? editId : null;
+  }
+
   function syncTimeOptions(selectedTime = null) {
     const date = document.getElementById("fDate").value || getSelectedDate();
     const part = document.getElementById("fPart").value;
     const subItem = document.getElementById("fSubItem").value;
-    const editId = document.getElementById("editId").value || null;
+    const excludeId = getBookingExcludeId();
     const span = getSlotSpan(part, subItem);
     const sched = getDaySchedule(date);
     const sel = document.getElementById("fTime");
@@ -3628,7 +3758,7 @@
 
     sel.innerHTML = sched.allSlots.map(t => {
       const blk = getEffectiveBlock(date, part, t);
-      const overlaps = getOverlappingBookings(date, part, t, span, editId);
+      const overlaps = getOverlappingBookings(date, part, t, span, excludeId);
       let tag = " [빈시간]";
       if (blk) tag = ` [마감: ${blk.reason}]`;
       else if (overlaps.length) tag = ` [예약됨: ${overlaps.map(x => x.name).join(",")}]`;
@@ -3646,12 +3776,12 @@
     const part = document.getElementById("fPart").value;
     const subItem = document.getElementById("fSubItem").value;
     const time = document.getElementById("fTime").value;
-    const editId = document.getElementById("editId").value || null;
+    const excludeId = getBookingExcludeId();
 
     if (!date || !part || !time) { wrap.style.display = "none"; return; }
     const span = getSlotSpan(part, subItem);
     const blk = getEffectiveBlock(date, part, time);
-    const overlaps = getOverlappingBookings(date, part, time, span, editId);
+    const overlaps = getOverlappingBookings(date, part, time, span, excludeId);
 
     wrap.style.display = "block";
     if (blk) {
@@ -3661,8 +3791,8 @@
       box.className = "slot-status-hint busy";
       const info = overlaps.map(x => `${x.name}(${x.time}, ${x.subItem || ""})`).join(", ");
       box.textContent = state.settings.tab1.preventOverlap
-        ? `🚫 이미 예약이 차 있는 시간입니다: ${info} (다른 빈 시간을 선택하세요)`
-        : `⚠️ 동시간 기존 예약 있음: ${info}`;
+        ? `🚫 이미 예약이 차 있는 시간입니다: ${info} (다른 날짜·빈 시간을 선택하세요)`
+        : `⚠️ 동시간 기존 예약 있음: ${info} (기존 예약은 유지되고 같은 시간에 추가됩니다)`;
     } else {
       box.className = "slot-status-hint ok";
       box.textContent = `✅ 예약 가능한 빈 시간입니다 (${time} · ${span * 10}분 소요)`;
@@ -3691,37 +3821,108 @@
     }
   }
 
+  function fillBookingFieldsFromRecord(b) {
+    document.getElementById("fDate").value = b.date;
+    document.getElementById("fPart").value = b.part;
+    syncSubItems(b.subItem);
+    document.getElementById("fChartNo").value = b.chartNo || "";
+    document.getElementById("fName").value = b.name || "";
+    document.getElementById("fPhone").value = b.phone || "";
+    document.getElementById("fStaff").value = b.staff || "";
+    document.getElementById("fNote").value = b.note || "";
+    document.getElementById("fStatus").value = VALID_STATUSES.includes(b.status) ? b.status : "예약";
+    document.getElementById("fIsFirst").checked = !!b.isFirst;
+    document.getElementById("fIsSameDay").checked = !!b.isSameDay;
+  }
+
+  function setBookingActionMode(mode) {
+    const editId = document.getElementById("editId").value;
+    const orig = state.bookings.find(x => x.id === editId);
+    if (!orig) return;
+
+    const normalized = mode === "add" ? "add" : "edit";
+    document.getElementById("bookingActionMode").value = normalized;
+
+    const btnEdit = document.getElementById("modeBtnEdit");
+    const btnAdd = document.getElementById("modeBtnAdd");
+    const banner = document.getElementById("bookingModeBanner");
+    const desc = document.getElementById("bookingModeDesc");
+    const clearBtn = document.getElementById("btnClearPatientForAdd");
+    const quickSec = document.getElementById("quickStatusSection");
+    const delBtn = document.getElementById("btnDeleteBooking");
+    const saveBtn = document.getElementById("btnSaveBooking");
+
+    const origSummary = `${orig.date} ${orig.time} ${orig.part} · ${orig.name}`;
+
+    if (normalized === "edit") {
+      btnEdit.className = "booking-mode-btn active-edit";
+      btnAdd.className = "booking-mode-btn";
+      banner.className = "booking-mode-banner mode-edit";
+      desc.textContent = `기존 예약(${origSummary}) 자체를 수정하거나 다른 날짜·시간으로 이동합니다.`;
+      clearBtn.style.display = "none";
+      quickSec.style.display = "block";
+      delBtn.style.display = "inline-block";
+      saveBtn.textContent = "기존 예약 수정/이동 저장";
+      saveBtn.className = "btn-primary";
+      document.getElementById("bookingModalTitle").textContent = "기존 예약 이동 · 수정";
+
+      fillBookingFieldsFromRecord(orig);
+      syncTimeOptions(orig.time);
+    } else {
+      btnEdit.className = "booking-mode-btn";
+      btnAdd.className = "booking-mode-btn active-add";
+      banner.className = "booking-mode-banner mode-add";
+      desc.textContent = `기존 예약(${origSummary})은 칸에 그대로 유지하고, 새 예약을 추가합니다.`;
+      clearBtn.style.display = "inline-block";
+      quickSec.style.display = "none";
+      delBtn.style.display = "none";
+      saveBtn.textContent = "기존 유지 + 새 예약 추가";
+      saveBtn.className = "btn-teal";
+      document.getElementById("bookingModalTitle").textContent = "기존 유지 + 새 예약 추가";
+
+      fillBookingFieldsFromRecord(orig);
+      document.getElementById("fStatus").value = "예약";
+      document.getElementById("fIsFirst").checked = false;
+      syncTimeOptions(orig.time);
+    }
+  }
+
+  function clearPatientForAddMode() {
+    document.getElementById("fChartNo").value = "";
+    document.getElementById("fName").value = "";
+    document.getElementById("fPhone").value = "";
+    document.getElementById("fNote").value = "";
+    document.getElementById("fStatus").value = "예약";
+    document.getElementById("fIsFirst").checked = false;
+    document.getElementById("fIsSameDay").checked = false;
+    document.getElementById("fChartNo").focus();
+  }
+
   function openBookingModal(editId = null, presetPart = null, presetTime = null) {
     document.getElementById("bookingForm").reset();
     document.getElementById("editId").value = editId || "";
     populatePartSelect("fPart", false);
     populateStaffSelect();
 
+    const modeSec = document.getElementById("bookingModeSection");
     const quickSec = document.getElementById("quickStatusSection");
     const delBtn = document.getElementById("btnDeleteBooking");
-    const sameSlotBtn = document.getElementById("btnAddSameSlot");
+    const saveBtn = document.getElementById("btnSaveBooking");
 
     if (editId) {
       const b = state.bookings.find(x => x.id === editId);
       if (!b) return;
-      document.getElementById("bookingModalTitle").textContent = "예약 확인 · 수정";
-      document.getElementById("fDate").value = b.date;
-      document.getElementById("fPart").value = b.part;
-      syncSubItems(b.subItem);
-      syncTimeOptions(b.time);
-      document.getElementById("fChartNo").value = b.chartNo;
-      document.getElementById("fName").value = b.name;
-      document.getElementById("fPhone").value = b.phone || "";
-      document.getElementById("fStaff").value = b.staff || "";
-      document.getElementById("fNote").value = b.note || "";
-      document.getElementById("fStatus").value = VALID_STATUSES.includes(b.status) ? b.status : "예약";
-      document.getElementById("fIsFirst").checked = !!b.isFirst;
-      document.getElementById("fIsSameDay").checked = !!b.isSameDay;
-      quickSec.style.display = "block";
-      delBtn.style.display = "inline-block";
-      sameSlotBtn.style.display = state.settings.tab1.preventOverlap ? "none" : "inline-block";
+      modeSec.style.display = "block";
+      setBookingActionMode("edit");
     } else {
+      modeSec.style.display = "none";
+      quickSec.style.display = "none";
+      delBtn.style.display = "none";
+      document.getElementById("bookingActionMode").value = "new";
       document.getElementById("bookingModalTitle").textContent = "새 예약 등록";
+      saveBtn.textContent = "저장하기";
+      saveBtn.className = "btn-primary";
+
       document.getElementById("fDate").value = getSelectedDate();
       const defaultPart = presetPart || (getVisibleDepartments()[0]?.name || getAllDepartments()[0]?.name || "");
       document.getElementById("fPart").value = defaultPart;
@@ -3730,20 +3931,8 @@
       const dept = getDeptByName(defaultPart);
       if (dept && dept.defaultStaff) document.getElementById("fStaff").value = dept.defaultStaff;
       document.getElementById("fStatus").value = "예약";
-      quickSec.style.display = "none";
-      delBtn.style.display = "none";
-      sameSlotBtn.style.display = "none";
     }
     document.getElementById("bookingModal").classList.add("open");
-  }
-
-  function addBookingSameSlot() {
-    const part = document.getElementById("fPart").value;
-    const time = document.getElementById("fTime").value;
-    const date = document.getElementById("fDate").value;
-    openBookingModal(null, part, time);
-    document.getElementById("fDate").value = date;
-    syncTimeOptions(time);
   }
 
   function instantStatus(newStatus) {
@@ -3756,9 +3945,9 @@
     renderAll();
   }
 
-  function commitBookingSave(rec, editId) {
-    if (editId) {
-      const idx = state.bookings.findIndex(x => x.id === editId);
+  function commitBookingSave(rec, targetEditId, actionMode) {
+    if (targetEditId) {
+      const idx = state.bookings.findIndex(x => x.id === targetEditId);
       if (idx !== -1) state.bookings[idx] = rec;
     } else {
       state.bookings.push(rec);
@@ -3773,12 +3962,22 @@
     persistSelectedDate(rec.date);
     closeModal("bookingModal");
     renderAll();
-    showToast(`${rec.name}님 예약이 저장되었습니다.`);
+
+    if (actionMode === "add") {
+      showToast(`기존 예약은 유지하고 ${rec.name}님 새 예약(${rec.date} ${rec.time})을 추가했습니다.`);
+    } else if (actionMode === "edit") {
+      showToast(`${rec.name}님 기존 예약이 수정/이동되었습니다.`);
+    } else {
+      showToast(`${rec.name}님 예약이 저장되었습니다.`);
+    }
   }
 
   function saveBooking(e) {
     e.preventDefault();
     const editId = document.getElementById("editId").value;
+    const actionMode = document.getElementById("bookingActionMode").value;
+    const isEditingExisting = (actionMode === "edit" && !!editId);
+
     const date = document.getElementById("fDate").value;
     const part = document.getElementById("fPart").value;
     const subItem = document.getElementById("fSubItem").value;
@@ -3787,7 +3986,7 @@
     if (!time) { showAlert("휴무일이거나 예약 가능한 시간이 없습니다."); return; }
 
     const rec = {
-      id: editId || "B" + Date.now(),
+      id: isEditingExisting ? editId : ("B" + Date.now() + "_" + Math.floor(Math.random() * 1000)),
       date, part, subItem, time,
       chartNo: document.getElementById("fChartNo").value.trim(),
       name: document.getElementById("fName").value.trim(),
@@ -3800,11 +3999,15 @@
     };
 
     const span = getSlotSpan(part, subItem);
+    const excludeId = isEditingExisting ? editId : null;
     if (status !== "취소" && state.settings.tab1.preventOverlap) {
-      const overlaps = getOverlappingBookings(date, part, time, span, editId || null);
+      const overlaps = getOverlappingBookings(date, part, time, span, excludeId);
       if (overlaps.length > 0) {
         const names = overlaps.map(x => `${x.name}(${x.time})`).join(", ");
-        showAlert(`[${part} ${time}] 시간대에 이미 예약(${names})이 차 있어 등록/변경할 수 없습니다.\n다른 빈 시간대를 선택해주세요.`, "예약 중복 차단");
+        const tip = actionMode === "add"
+          ? "\n기존 예약을 유지한 채 추가하려면 다른 날짜·시간 또는 부서를 선택하거나, 1번 탭 설정에서 중복 차단을 해제하세요."
+          : "\n다른 빈 시간대를 선택해주세요.";
+        showAlert(`[${part} ${time}] 시간대에 이미 예약(${names})이 차 있어 저장할 수 없습니다.${tip}`, "예약 중복 차단");
         return;
       }
     }
@@ -3816,12 +4019,12 @@
       const { blockedReason } = checkRangeConflict(date, sec.slots, part, idx, span);
       if (blockedReason) {
         showConfirm(`[${part} ${time}] 구간에 "${blockedReason}" 마감 시간대가 포함되어 있습니다. 그래도 저장할까요?`, () => {
-          commitBookingSave(rec, editId);
+          commitBookingSave(rec, excludeId, actionMode);
         }, "마감 구간 등록 확인");
         return;
       }
     }
-    commitBookingSave(rec, editId);
+    commitBookingSave(rec, excludeId, actionMode);
   }
 
   function deleteCurrentBooking() {
