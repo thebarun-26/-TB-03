@@ -215,12 +215,16 @@
       transition: 0.15s;
     }
     button:hover { background: #f8fafc; }
+    button:disabled { opacity: 0.42; cursor: not-allowed; }
     .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
     .btn-primary:hover { background: #1e40af; }
     .btn-teal { background: var(--teal); border-color: var(--teal); color: #fff; }
     .btn-teal:hover { background: #115e59; }
     .btn-dark { background: #1e293b; border-color: #334155; color: #e2e8f0; }
     .btn-dark:hover { background: #334155; }
+    .btn-undo { background: #1e293b; border-color: #475569; color: #cbd5e1; }
+    .btn-undo.has-undo { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    .btn-undo.has-undo:hover { background: #0369a1; }
     .btn-warn { background: #d97706; border-color: #b45309; color: #fff; }
     .btn-warn:hover { background: #b45309; }
     .btn-warn.active-mode { background: #dc2626; border-color: #991b1b; box-shadow: 0 0 0 3px rgba(220,38,38,0.25); }
@@ -230,7 +234,7 @@
     .btn-soft:hover { background: #dbeafe; }
     .btn-xs { padding: 3px 7px; font-size: 11px; border-radius: 4px; }
 
-    .container { max-width: 1580px; margin: 0 auto; padding: 14px 16px 48px; }
+    .container { max-width: 1580px; margin: 0 auto; padding: 14px 16px 72px; }
 
     /* Tabs */
     .tabs {
@@ -572,6 +576,42 @@
       font-size: 15px;
       font-weight: 800;
       background: #f8fafc;
+    }
+
+    /* Floating Trash Drop Zone */
+    .trash-drop-zone {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 45;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 16px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 2px dashed #fca5a5;
+      color: #b91c1c;
+      font-size: 12px;
+      font-weight: 800;
+      box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
+      transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+      user-select: none;
+    }
+    body.is-dragging .trash-drop-zone {
+      background: #fef2f2;
+      border-color: #ef4444;
+      transform: scale(1.1);
+      padding: 13px 20px;
+      box-shadow: 0 12px 28px rgba(220, 38, 38, 0.3);
+    }
+    .trash-drop-zone.drag-over {
+      background: #dc2626 !important;
+      border-color: #991b1b !important;
+      border-style: solid !important;
+      color: #ffffff !important;
+      transform: scale(1.18) !important;
+      box-shadow: 0 14px 34px rgba(220, 38, 38, 0.45) !important;
     }
 
     /* Cancel Panel */
@@ -940,7 +980,7 @@
     @media print {
       body { background: #fff; font-size: 11px; }
       header, .tabs, .header-actions, .mode-banner, .legend-bar .print-hide,
-      .toolbar button, #gridSearch, .cancel-panel, .toast, .modal-backdrop, .widget-controls, .kpi-edit-btn {
+      .toolbar button, #gridSearch, .cancel-panel, .toast, .modal-backdrop, .widget-controls, .kpi-edit-btn, .trash-drop-zone {
         display: none !important;
       }
       .container { max-width: 100%; padding: 0; }
@@ -973,6 +1013,7 @@
   </div>
   <div class="header-actions">
     <button class="btn-primary" onclick="openBookingModal()">+ 새 예약 등록</button>
+    <button class="btn-undo" id="btnUndoHeader" onclick="undoLastAction()" disabled title="방금 전 작업 되돌리기 (Ctrl+Z)">↩️ 되돌리기</button>
     <button class="btn-warn" id="btnBlockMode" onclick="toggleBlockMode()">🔒 개별 시간대 마감(OFF)</button>
     <button class="btn-dark" onclick="openBulkBlockModal()">일괄 마감/조기마감</button>
     <button class="btn-dark" onclick="openCloudSyncModal()">🔗 다중 PC 연동</button>
@@ -1044,7 +1085,7 @@
         <span><i class="legend-dot" style="background:#f8d7da; border-color:#e5a3ab;"></i>완료</span>
         <span><i class="legend-dot" style="background:#fef2f2; border-color:#f87171;"></i>노쇼</span>
         <span><i class="legend-dot" style="background:#cbd5e1;"></i>휴진/마감</span>
-        <span class="print-hide" style="color:var(--primary); font-weight:700;">💡 카드 클릭 → 하단 [변경]/[추가] 선택 · 드래그=이동 · Ctrl+드래그=복사 추가</span>
+        <span class="print-hide" style="color:var(--primary); font-weight:700;">💡 드래그=이동 · Ctrl+드래그=복사 추가 · 🗑️휴지통 드래그=즉시 삭제 · Ctrl+Z=되돌리기</span>
       </div>
       <div id="miniDayCounts" style="font-weight:700; color:#334155;"></div>
     </div>
@@ -1064,6 +1105,16 @@
         </div>
         <div class="cancel-list" id="cancelListBody"></div>
       </aside>
+    </div>
+
+    <!-- Floating Trash Drop Zone (Tab 1 Only) -->
+    <div id="trashDropZone" class="trash-drop-zone"
+         ondragover="onTrashDragOver(event)"
+         ondragleave="onTrashDragLeave(event)"
+         ondrop="onTrashDrop(event)"
+         title="예약 카드를 여기로 끌어다 놓으면 즉시 삭제됩니다">
+      <span style="font-size:17px; pointer-events:none;">🗑️</span>
+      <span id="trashDropLabel" style="pointer-events:none;">휴지통 (드래그 삭제)</span>
     </div>
   </section>
 
@@ -1272,7 +1323,7 @@
 <!-- TOAST -->
 <div class="toast" id="toastEl">
   <span id="toastMsg"></span>
-  <button id="toastUndoBtn" style="display:none;" onclick="undoLastMove()">되돌리기</button>
+  <button id="toastUndoBtn" style="display:none;" onclick="undoLastAction()">되돌리기</button>
 </div>
 
 <!-- MODAL: BOOKING ADD / EDIT -->
@@ -1936,6 +1987,7 @@
   const IDB_STORE = "app_state";
   const VALID_STATUSES = ["예약", "완료", "노쇼", "취소"];
   const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
+  const MAX_UNDO = 20;
 
   function getDefaultTab2Kpis() {
     return [
@@ -2072,7 +2124,7 @@
   let state = { settings: getDefaultSettings(), bookings: [], blocks: {}, notices: {}, patients: {} };
   let blockMode = false;
   let draggingBookingId = null;
-  let lastMoveSnapshot = null;
+  let undoStack = [];
   let toastTimer = null;
   let dialogCallback = null;
   let dialogExpectedText = null;
@@ -2081,6 +2133,55 @@
   let lastSavedTs = 0;
   let bookingStatusTouched = false;
   let bookingFirstTouched = false;
+
+  // ==================== UNDO STACK ====================
+  function deepClone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function updateUndoButton() {
+    const btn = document.getElementById("btnUndoHeader");
+    if (!btn) return;
+    if (undoStack.length > 0) {
+      const top = undoStack[undoStack.length - 1];
+      btn.disabled = false;
+      btn.classList.add("has-undo");
+      btn.textContent = `↩️ 되돌리기 (${undoStack.length})`;
+      btn.title = `방금 전 작업 되돌리기: ${top.label} (Ctrl+Z)`;
+    } else {
+      btn.disabled = true;
+      btn.classList.remove("has-undo");
+      btn.textContent = "↩️ 되돌리기";
+      btn.title = "되돌릴 작업이 없습니다 (Ctrl+Z)";
+    }
+  }
+
+  function pushUndo(label, undoSyncOpts = { syncAllBookings: true }) {
+    undoStack.push({
+      label,
+      bookings: deepClone(state.bookings),
+      blocks: deepClone(state.blocks),
+      notices: deepClone(state.notices),
+      undoSyncOpts
+    });
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    updateUndoButton();
+  }
+
+  function undoLastAction() {
+    if (!undoStack.length) {
+      showToast("되돌릴 작업이 없습니다.", false);
+      return;
+    }
+    const entry = undoStack.pop();
+    state.bookings = entry.bookings;
+    state.blocks = entry.blocks;
+    state.notices = entry.notices;
+    updateUndoButton();
+    saveState(entry.undoSyncOpts || { syncAllBookings: true });
+    renderAll();
+    showToast(`↩️ [${entry.label}] 작업을 되돌렸습니다.`, undoStack.length > 0);
+  }
 
   // ==================== DIALOGS & TOAST ====================
   function showAlert(msg, title = "안내") {
@@ -2138,10 +2239,10 @@
   function showToast(msg, allowUndo = false) {
     const el = document.getElementById("toastEl");
     document.getElementById("toastMsg").textContent = msg;
-    document.getElementById("toastUndoBtn").style.display = allowUndo ? "inline-block" : "none";
+    document.getElementById("toastUndoBtn").style.display = (allowUndo && undoStack.length > 0) ? "inline-block" : "none";
     el.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 4500);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 5000);
   }
 
   function closeModal(id) {
@@ -2592,7 +2693,7 @@
     saveState();
   }
 
-  // ==================== TAB 1: TIMETABLE ====================
+  // ==================== TAB 1: TIMETABLE & TRASH DRAG DELETE ====================
   function toggleBlockMode() {
     blockMode = !blockMode;
     const btn = document.getElementById("btnBlockMode");
@@ -2605,6 +2706,7 @@
     const date = getSelectedDate();
     const eff = getEffectiveBlock(date, part, time);
     if (blockMode) {
+      pushUndo(`${part} ${time} ${eff ? "마감 해제" : "마감"}`, { skipMeta: false });
       if (eff) setSlotBlock(date, part, time, false);
       else setSlotBlock(date, part, time, true, document.getElementById("quickBlockReason").value.trim() || "예약마감");
       saveState();
@@ -2614,6 +2716,7 @@
     if (eff) {
       const typeTxt = eff.isAuto ? "요일 고정 규칙" : "수동 마감";
       showConfirm(`[${part} ${time}] 시간대는 "${eff.reason}"(${typeTxt})으로 닫혀 있습니다.\n이 시간대만 예외적으로 열까요?`, () => {
+        pushUndo(`${part} ${time} 마감 해제`, { skipMeta: false });
         setSlotBlock(date, part, time, false);
         saveState();
         renderTimetable();
@@ -2660,6 +2763,13 @@
     });
   }
 
+  function resetTrashZoneUI() {
+    const zone = document.getElementById("trashDropZone");
+    const label = document.getElementById("trashDropLabel");
+    if (zone) zone.classList.remove("drag-over");
+    if (label) label.textContent = "휴지통 (드래그 삭제)";
+  }
+
   function getPreviewSpanForMove(booking, targetPart) {
     if (booking.part === targetPart) return getSlotSpan(booking.part, booking.subItem);
     const dept = getDeptByName(targetPart);
@@ -2679,11 +2789,49 @@
     e.currentTarget.classList.remove("dragging");
     document.body.classList.remove("is-dragging");
     clearDropHighlights();
+    resetTrashZoneUI();
+  }
+
+  function onTrashDragOver(e) {
+    if (!draggingBookingId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    clearDropHighlights();
+    const zone = document.getElementById("trashDropZone");
+    const label = document.getElementById("trashDropLabel");
+    if (zone) zone.classList.add("drag-over");
+    if (label) label.textContent = "여기에 놓으면 즉시 삭제!";
+  }
+
+  function onTrashDragLeave(e) {
+    if (!e.currentTarget.contains(e.relatedTarget)) resetTrashZoneUI();
+  }
+
+  function onTrashDrop(e) {
+    e.preventDefault();
+    resetTrashZoneUI();
+    clearDropHighlights();
+    document.body.classList.remove("is-dragging");
+
+    const bookingId = e.dataTransfer.getData("text/plain") || draggingBookingId;
+    draggingBookingId = null;
+    if (!bookingId) return;
+
+    const booking = state.bookings.find(b => b.id === bookingId);
+    if (!booking) return;
+
+    const deletedCopy = deepClone(booking);
+    pushUndo(`${booking.name} 예약 삭제`, { skipMeta: true, booking: deletedCopy });
+    state.bookings = state.bookings.filter(x => x.id !== bookingId);
+    saveState({ skipMeta: true, deletedBookingId: bookingId });
+    renderAll();
+    showToast(`🗑️ ${booking.name}님 예약(${booking.part} ${booking.time})을 휴지통으로 삭제했습니다.`, true);
   }
 
   function onSlotDragOver(e) {
     if (!draggingBookingId) return;
     e.preventDefault();
+    resetTrashZoneUI();
     const isCopy = !!(e.ctrlKey || e.metaKey);
     e.dataTransfer.dropEffect = isCopy ? "copy" : "move";
 
@@ -2710,7 +2858,8 @@
   }
 
   function executeCardMove(booking, targetPart, targetTime) {
-    lastMoveSnapshot = { type: "move", id: booking.id, part: booking.part, time: booking.time, subItem: booking.subItem, staff: booking.staff };
+    const prevCopy = deepClone(booking);
+    pushUndo(`${booking.name} 예약 이동`, { skipMeta: true, booking: prevCopy });
     const prevPart = booking.part;
     booking.part = targetPart;
     booking.time = targetTime;
@@ -2739,8 +2888,8 @@
       chartNo: booking.chartNo || "", name: booking.name || "", phone: booking.phone || "",
       staff, note: booking.note || "", status: "예약", isFirst: false, isSameDay: !!booking.isSameDay
     };
+    pushUndo(`${copyRec.name} 예약 복사 추가`, { skipMeta: true, deletedBookingId: copyRec.id });
     state.bookings.push(copyRec);
-    lastMoveSnapshot = { type: "copy", newId: copyRec.id };
     saveState({ skipMeta: true, booking: copyRec });
     renderAll();
     showToast(`기존 예약 유지 + ${copyRec.name}님 예약이 [${targetPart} ${targetTime}]에 추가되었습니다.`, true);
@@ -2749,6 +2898,7 @@
   function onSlotDrop(e) {
     e.preventDefault();
     clearDropHighlights();
+    resetTrashZoneUI();
     document.body.classList.remove("is-dragging");
 
     const isCopy = !!(e.ctrlKey || e.metaKey);
@@ -2790,29 +2940,6 @@
       return;
     }
     runAction();
-  }
-
-  function undoLastMove() {
-    if (!lastMoveSnapshot) return;
-    if (lastMoveSnapshot.type === "copy" && lastMoveSnapshot.newId) {
-      const delId = lastMoveSnapshot.newId;
-      state.bookings = state.bookings.filter(x => x.id !== delId);
-      saveState({ skipMeta: true, deletedBookingId: delId });
-      renderAll();
-      showToast("방금 복사 추가한 예약을 취소했습니다.", false);
-    } else {
-      const b = state.bookings.find(x => x.id === lastMoveSnapshot.id);
-      if (b) {
-        b.part = lastMoveSnapshot.part;
-        b.time = lastMoveSnapshot.time;
-        b.subItem = lastMoveSnapshot.subItem;
-        b.staff = lastMoveSnapshot.staff;
-        saveState({ skipMeta: true, booking: b });
-        renderAll();
-        showToast("이전 위치로 되돌렸습니다.", false);
-      }
-    }
-    lastMoveSnapshot = null;
   }
 
   function renderTimetable() {
@@ -2894,7 +3021,7 @@
               <div class="booking-card status-${esc(b.status)} ${firstCls} ${matchSearch ? "search-hit" : ""}"
                    draggable="true"
                    style="top:${topPx}px; height:${heightPx}px; left:calc(${leftPct}% + 1px); width:calc(${widthPct}% - 2px);"
-                   title="${esc(b.time)} ${esc(b.part)} ${esc(b.subItem || "")} · ${esc(b.chartNo)} ${esc(b.name)} (클릭: 변경/추가 · 드래그: 이동 · Ctrl+드래그: 복사 추가)"
+                   title="${esc(b.time)} ${esc(b.part)} ${esc(b.subItem || "")} · ${esc(b.chartNo)} ${esc(b.name)} (클릭: 변경/추가 · 드래그: 이동 · Ctrl+드래그: 복사 · 휴지통 드래그: 삭제)"
                    ondragstart="onCardDragStart(event, '${escJsAttr(b.id)}')"
                    ondragend="onCardDragEnd(event)"
                    onclick="event.stopPropagation(); openBookingModal('${escJsAttr(b.id)}')">
@@ -3197,7 +3324,7 @@
   function duplicateWidget(id) {
     const arr = state.settings.tab2.widgets, idx = arr.findIndex(x => x.id === id);
     if (idx < 0) return;
-    const copy = JSON.parse(JSON.stringify(arr[idx]));
+    const copy = deepClone(arr[idx]);
     copy.id = "w" + Date.now();
     copy.title = copy.title + " (복사)";
     arr.splice(idx + 1, 0, copy);
@@ -3556,17 +3683,24 @@
   function instantStatus(newStatus) {
     const b = state.bookings.find(x => x.id === document.getElementById("editId").value);
     if (!b) return;
+    if (b.status === newStatus) { closeModal("bookingModal"); return; }
+    pushUndo(`${b.name} 상태 변경(${newStatus})`, { skipMeta: true, booking: deepClone(b) });
     b.status = newStatus;
     saveState({ skipMeta: true, booking: b });
     closeModal("bookingModal");
     renderAll();
+    showToast(`${b.name}님 예약 상태를 '${newStatus}'(으)로 변경했습니다.`, true);
   }
 
   function commitBookingSave(rec, targetEditId, actionMode) {
     if (targetEditId) {
       const idx = state.bookings.findIndex(x => x.id === targetEditId);
-      if (idx !== -1) state.bookings[idx] = rec;
+      if (idx !== -1) {
+        pushUndo(`${rec.name} 예약 변경`, { skipMeta: true, booking: deepClone(state.bookings[idx]) });
+        state.bookings[idx] = rec;
+      }
     } else {
+      pushUndo(`${rec.name} 예약 ${actionMode === "add" ? "추가" : "등록"}`, { skipMeta: true, deletedBookingId: rec.id });
       state.bookings.push(rec);
     }
     let metaChanged = false;
@@ -3580,9 +3714,9 @@
     closeModal("bookingModal");
     renderAll();
 
-    if (actionMode === "add") showToast(`기존 예약은 유지하고 ${rec.name}님 예약(${rec.date} ${rec.time})을 새로 추가했습니다.`);
-    else if (actionMode === "edit") showToast(`${rec.name}님 기존 예약이 [${rec.date} ${rec.time}](으)로 변경되었습니다.`);
-    else showToast(`${rec.name}님 예약이 저장되었습니다.`);
+    if (actionMode === "add") showToast(`기존 예약은 유지하고 ${rec.name}님 예약(${rec.date} ${rec.time})을 새로 추가했습니다.`, true);
+    else if (actionMode === "edit") showToast(`${rec.name}님 기존 예약이 [${rec.date} ${rec.time}](으)로 변경되었습니다.`, true);
+    else showToast(`${rec.name}님 예약이 저장되었습니다.`, true);
   }
 
   function submitBookingAction(action) {
@@ -3652,12 +3786,15 @@
   function deleteCurrentBooking() {
     const editId = document.getElementById("editId").value;
     if (!editId) return;
+    const target = state.bookings.find(x => x.id === editId);
+    if (!target) return;
     showConfirm("이 예약 기록을 완전히 삭제할까요?", () => {
+      pushUndo(`${target.name} 예약 삭제`, { skipMeta: true, booking: deepClone(target) });
       state.bookings = state.bookings.filter(x => x.id !== editId);
       saveState({ skipMeta: true, deletedBookingId: editId });
       closeModal("bookingModal");
       renderAll();
-      showToast("예약이 삭제되었습니다.");
+      showToast(`${target.name}님 예약이 삭제되었습니다.`, true);
     }, "예약 삭제");
   }
 
@@ -3692,11 +3829,12 @@
     const startT = document.getElementById("bStart").value, endT = document.getElementById("bEnd").value;
     const reason = document.getElementById("bReason").value.trim() || "마감";
     if (startT > endT) { showAlert("종료 시간은 시작 시간 이후여야 합니다."); return; }
+    pushUndo(isBlock ? "구간 일괄 마감" : "구간 마감 해제", { skipMeta: false });
     targetParts.forEach(part => sched.allSlots.forEach(t => { if (t >= startT && t <= endT) setSlotBlock(date, part, t, isBlock, reason); }));
     saveState();
     closeModal("bulkBlockModal");
     renderTimetable();
-    showToast(isBlock ? "선택 구간을 마감했습니다." : "선택 구간 마감을 해제했습니다.");
+    showToast(isBlock ? "선택 구간을 마감했습니다." : "선택 구간 마감을 해제했습니다.", true);
   }
 
   function applyBulkPreset(presetId) {
@@ -3717,16 +3855,20 @@
   function resetDayBlocksToDefault() {
     const date = getSelectedDate();
     showConfirm(`${date} 날짜의 수동 마감/해제 내역을 지우고 요일 기본 규칙으로 되돌릴까요?`, () => {
+      pushUndo(`${date} 마감 기본규칙 복원`, { skipMeta: false });
       Object.keys(state.blocks).forEach(k => { if (k.startsWith(date + "|")) delete state.blocks[k]; });
       saveState(); closeModal("bulkBlockModal"); renderTimetable();
+      showToast("요일 기본 규칙으로 복원했습니다.", true);
     }, "기본 규칙 복원");
   }
 
   function clearAllDayBlocks() {
     const date = getSelectedDate(), sched = getDaySchedule(date);
     showConfirm(`${date} 날짜의 모든 시간대(요일 고정 휴진 포함)를 예약 가능 상태로 열까요?`, () => {
+      pushUndo(`${date} 전체 시간 열기`, { skipMeta: false });
       getAllDepartments().forEach(d => sched.allSlots.forEach(t => setSlotBlock(date, d.name, t, false)));
       saveState(); closeModal("bulkBlockModal"); renderTimetable();
+      showToast("선택일 전체 시간대를 열었습니다.", true);
     }, "전체 시간 열기");
   }
 
@@ -4310,9 +4452,10 @@
 
   function openClearBookingsModal() {
     showSafetyConfirm("모든 예약 내역, 수동 마감, 일일 공지를 삭제합니다.\n(환자 마스터와 병원 설정은 유지됩니다)\n계속하려면 아래에 '초기화'를 입력하세요.", "초기화", () => {
+      pushUndo("전체 예약 데이터 비우기", { syncAllBookings: true });
       state.bookings = []; state.blocks = {}; state.notices = {};
       saveState({ syncAllBookings: true }); renderAll();
-      showToast("전체 예약 데이터를 비웠습니다.");
+      showToast("전체 예약 데이터를 비웠습니다.", true);
     }, "전체 예약 비우기");
   }
 
@@ -4756,6 +4899,7 @@
     try {
       loadState();
       applyThemeAndMeta();
+      updateUndoButton();
 
       let initDate = getLocalDateStr(0);
       try {
@@ -4790,6 +4934,15 @@
           document.querySelectorAll(".modal-backdrop.open").forEach(m => {
             if (m.id === "dialogModal") closeDialog(false); else m.classList.remove("open");
           });
+          return;
+        }
+        if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === "z") {
+          const tag = (document.activeElement && document.activeElement.tagName) ? document.activeElement.tagName.toUpperCase() : "";
+          const hasOpenModal = !!document.querySelector(".modal-backdrop.open");
+          if (!hasOpenModal && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+            ev.preventDefault();
+            undoLastAction();
+          }
         }
       });
     } catch (err) { console.error("App init error:", err); }
