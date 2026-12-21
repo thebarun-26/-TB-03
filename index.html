@@ -2447,6 +2447,17 @@
     headerRow.style.gridTemplateColumns = colTemplate;
     headerRow.innerHTML = `<div class="tt-th th-time">시간</div>` + depts.map(d => `<div class="tt-th" style="background:${esc(d.color || "#e2e8f0")};">${esc(d.name)}</div>`).join("");
 
+    // 환자별 도수(M)·충격파(T) 누적 완료 회차 집계
+    const mtCountMap = new Map();
+    state.bookings.forEach(bk => {
+      if (bk.status !== "완료" || !bk.chartNo) return;
+      const k = bk.chartNo.trim();
+      if (!mtCountMap.has(k)) mtCountMap.set(k, { m: 0, t: 0 });
+      const c = mtCountMap.get(k);
+      if (bk.part === "도수치료") c.m += 1;
+      else if (bk.part === "충격파") c.t += 1;
+    });
+
     const container = document.getElementById("timetableContainer");
     if (sched.closed || !sched.sections.length) container.innerHTML = `<div class="closed-day-banner">${esc(sched.label)} — 운영시간은 4번 탭에서 변경할 수 있습니다.</div>`;
     else if (!depts.length) container.innerHTML = `<div class="closed-day-banner">표시할 부서가 없습니다. 1번 탭 설정에서 부서를 선택해주세요.</div>`;
@@ -2489,7 +2500,10 @@
             const matchSearch = search && ((b.name || "").toLowerCase().includes(search) || (b.chartNo || "").toLowerCase().includes(search) || (b.staff || "").toLowerCase().includes(search) || (b.subItem || "").toLowerCase().includes(search));
             const titleTxt = `${t1.showChartNo !== false ? b.chartNo + " " : ""}${b.name}`;
             const showSub = t1.showSubItem !== false && b.subItem && b.subItem !== "일반진료";
-            colsHtml += `<div class="booking-card status-${esc(b.status)} ${firstCls} ${matchSearch ? "search-hit" : ""}" draggable="true" style="top:${item.startIdx * rowH + 1}px; height:${item.clampedSpan * rowH - 3}px; left:calc(${leftPct}% + 1px); width:calc(${widthPct}% - 2px);" title="${esc(b.time)} ${esc(b.part)} ${esc(b.subItem || "")} · ${esc(b.chartNo)} ${esc(b.name)}" ondragstart="onCardDragStart(event, '${escJsAttr(b.id)}')" ondragend="onCardDragEnd(event)" onclick="event.stopPropagation(); openBookingModal('${escJsAttr(b.id)}')"><div class="chip-top"><span>${esc(titleTxt)}</span>${t1.showTags !== false ? `<span>${b.isFirst ? '<span class="tag-pill tag-first">첫</span>' : ''}${b.isSameDay ? '<span class="tag-pill tag-same">당</span>' : ''}</span>` : ''}</div><div class="chip-sub">${showSub ? `<span class="code-badge">${esc(b.subItem)}</span>` : ""}${t1.showStaff !== false && b.staff ? esc(b.staff) : ""}</div>${(t1.showNote !== false && item.clampedSpan >= 2 && b.note) ? `<div class="chip-note">${esc(b.note)}</div>` : ""}</div>`;
+            const isMT = b.part === "도수치료" || b.part === "충격파";
+            const mtCnt = isMT ? (mtCountMap.get((b.chartNo || "").trim()) || { m: 0, t: 0 }) : null;
+            const mtHtml = mtCnt ? `<span style="display:inline-block;font-size:9px;font-weight:800;padding:0 4px;border-radius:3px;background:rgba(15,118,110,0.14);color:#0f766e;margin-left:3px;">M:${mtCnt.m}회, T:${mtCnt.t}회</span>` : "";
+            colsHtml += `<div class="booking-card status-${esc(b.status)} ${firstCls} ${matchSearch ? "search-hit" : ""}" draggable="true" style="top:${item.startIdx * rowH + 1}px; height:${item.clampedSpan * rowH - 3}px; left:calc(${leftPct}% + 1px); width:calc(${widthPct}% - 2px);" title="${esc(b.time)} ${esc(b.part)} ${esc(b.subItem || "")} · ${esc(b.chartNo)} ${esc(b.name)}${mtCnt ? ` (M:${mtCnt.m}회, T:${mtCnt.t}회)` : ""}" ondragstart="onCardDragStart(event, '${escJsAttr(b.id)}')" ondragend="onCardDragEnd(event)" onclick="event.stopPropagation(); openBookingModal('${escJsAttr(b.id)}')"><div class="chip-top"><span>${esc(titleTxt)}</span>${t1.showTags !== false ? `<span>${b.isFirst ? '<span class="tag-pill tag-first">첫</span>' : ''}${b.isSameDay ? '<span class="tag-pill tag-same">당</span>' : ''}</span>` : ''}</div><div class="chip-sub">${showSub ? `<span class="code-badge">${esc(b.subItem)}</span>` : ""}${t1.showStaff !== false && b.staff ? esc(b.staff) : ""}${mtHtml}</div>${(t1.showNote !== false && item.clampedSpan >= 2 && b.note) ? `<div class="chip-note">${esc(b.note)}</div>` : ""}</div>`;
           });
           colsHtml += `</div></div>`;
         });
