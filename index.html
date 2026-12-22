@@ -177,7 +177,7 @@
     .btn-soft:hover { background: #dbeafe; }
     .btn-xs { padding: 3px 7px; font-size: 11px; border-radius: 4px; }
 
-    .container { max-width: 1580px; margin: 0 auto; padding: 14px 16px 72px; }
+    .container { max-width: 1580px; margin: 0 auto; padding: 14px 16px 96px; }
 
     /* Tabs */
     .tabs {
@@ -328,7 +328,7 @@
       background: #fff;
       border: 1px solid #94a3b8;
       border-radius: var(--radius);
-      max-height: 76vh;
+      max-height: 72vh;
       position: relative;
     }
     .sheet-inner { min-width: 960px; position: relative; }
@@ -521,11 +521,88 @@
       background: #f8fafc;
     }
 
+    /* Bottom Sheet-style Date Bar */
+    .bottom-date-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 35;
+      background: #f1f5f9;
+      border-top: 2px solid #cbd5e1;
+      height: 42px;
+      display: flex;
+      align-items: stretch;
+      padding: 0 8px;
+      gap: 4px;
+      box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.08);
+    }
+    .bottom-month-nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding-right: 8px;
+      border-right: 1px solid #cbd5e1;
+      flex-shrink: 0;
+    }
+    .bottom-month-label {
+      font-size: 12px;
+      font-weight: 800;
+      color: #0f172a;
+      min-width: 74px;
+      text-align: center;
+      user-select: none;
+    }
+    .bottom-date-scroll {
+      display: flex;
+      align-items: stretch;
+      overflow-x: auto;
+      gap: 2px;
+      flex: 1;
+      scrollbar-width: thin;
+    }
+    .date-tab-btn {
+      border: none;
+      border-right: 1px solid #e2e8f0;
+      border-top: 3px solid transparent;
+      border-radius: 0;
+      background: transparent;
+      color: #334155;
+      padding: 0 11px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .date-tab-btn:hover { background: #e2e8f0; color: #0f172a; }
+    .date-tab-btn.is-sat { color: #2563eb; }
+    .date-tab-btn.is-sun { color: #dc2626; }
+    .date-tab-btn.is-today::after {
+      content: "";
+      position: absolute;
+      bottom: 4px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #10b981;
+    }
+    .date-tab-btn.active {
+      background: #ffffff;
+      color: #1d4ed8;
+      border-top-color: #1d4ed8;
+      font-weight: 800;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+
     /* Floating Trash Drop Zone */
     .trash-drop-zone {
       position: fixed;
       right: 22px;
-      bottom: 22px;
+      bottom: 56px;
       z-index: 45;
       display: flex;
       align-items: center;
@@ -563,7 +640,7 @@
       border: 1px solid #94a3b8;
       border-radius: var(--radius);
       overflow: hidden;
-      max-height: 76vh;
+      max-height: 72vh;
       display: flex;
       flex-direction: column;
     }
@@ -592,7 +669,7 @@
     /* Toast */
     .toast {
       position: fixed;
-      bottom: 20px;
+      bottom: 56px;
       left: 50%;
       transform: translateX(-50%) translateY(20px);
       background: #0f172a;
@@ -923,7 +1000,7 @@
     @media print {
       body { background: #fff; font-size: 11px; }
       header, .tabs, .header-actions, .mode-banner, .legend-bar .print-hide,
-      .toolbar button, #gridSearch, .cancel-panel, .toast, .modal-backdrop, .widget-controls, .kpi-edit-btn, .trash-drop-zone {
+      .toolbar button, #gridSearch, .cancel-panel, .toast, .modal-backdrop, .widget-controls, .kpi-edit-btn, .trash-drop-zone, .bottom-date-bar {
         display: none !important;
       }
       .container { max-width: 100%; padding: 0; }
@@ -1058,6 +1135,16 @@
          title="예약 카드를 여기로 끌어다 놓으면 즉시 삭제됩니다">
       <span style="font-size:17px; pointer-events:none;">🗑️</span>
       <span id="trashDropLabel" style="pointer-events:none;">휴지통 (드래그 삭제)</span>
+    </div>
+
+    <!-- Bottom Sheet-style Date Bar (Tab 1 Only) -->
+    <div id="bottomDateBar" class="bottom-date-bar">
+      <div class="bottom-month-nav">
+        <button type="button" class="btn-xs" onclick="shiftMonth(-1)" title="이전 달">◀</button>
+        <span id="bottomMonthLabel" class="bottom-month-label"></span>
+        <button type="button" class="btn-xs" onclick="shiftMonth(1)" title="다음 달">▶</button>
+      </div>
+      <div id="bottomDateTabs" class="bottom-date-scroll"></div>
     </div>
   </section>
 
@@ -2265,7 +2352,7 @@
     return { overflows, blockedReason };
   }
 
-  // ==================== THEME & NAVIGATION ====================
+  // ==================== THEME & NAVIGATION & BOTTOM DATE BAR ====================
   function applyThemeAndMeta() {
     const s = state.settings;
     document.title = s.hospitalName;
@@ -2293,8 +2380,42 @@
     else renderAll();
   }
 
-  function setToday() { const t = getLocalDateStr(0); document.getElementById("selectedDate").value = t; persistSelectedDate(t); renderAll(); }
-  function shiftDate(delta) { const n = addDays(getSelectedDate(), delta); document.getElementById("selectedDate").value = n; persistSelectedDate(n); renderAll(); }
+  function selectDateFromBar(dateStr) {
+    document.getElementById("selectedDate").value = dateStr;
+    persistSelectedDate(dateStr);
+    renderAll();
+  }
+
+  function shiftMonth(delta) {
+    const cur = getSelectedDate();
+    const [y, m, d] = cur.split("-").map(Number);
+    const target = new Date(y, (m - 1) + delta, 1);
+    const ty = target.getFullYear(), tm = target.getMonth() + 1;
+    const td = Math.min(d || 1, new Date(ty, tm, 0).getDate());
+    selectDateFromBar(`${ty}-${String(tm).padStart(2, "0")}-${String(td).padStart(2, "0")}`);
+  }
+
+  function renderBottomDateBar() {
+    const bar = document.getElementById("bottomDateTabs"), lbl = document.getElementById("bottomMonthLabel");
+    if (!bar || !lbl) return;
+    const sel = getSelectedDate(), today = getLocalDateStr(0);
+    const [y, m] = sel.split("-").map(Number);
+    lbl.textContent = `${y}년 ${m}월`;
+    const lastDay = new Date(y, m, 0).getDate();
+    const btns = [];
+    for (let day = 1; day <= lastDay; day++) {
+      const ds = `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      const dow = new Date(y, m - 1, day).getDay();
+      const cls = ["date-tab-btn", dow === 6 ? "is-sat" : (dow === 0 ? "is-sun" : ""), ds === today ? "is-today" : "", ds === sel ? "active" : ""].filter(Boolean).join(" ");
+      btns.push(`<button type="button" class="${cls}" data-date="${ds}" onclick="selectDateFromBar('${ds}')">${day}${DAY_NAMES[dow]}</button>`);
+    }
+    bar.innerHTML = btns.join("");
+    const activeBtn = bar.querySelector(".date-tab-btn.active");
+    if (activeBtn) activeBtn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  }
+
+  function setToday() { selectDateFromBar(getLocalDateStr(0)); }
+  function shiftDate(delta) { selectDateFromBar(addDays(getSelectedDate(), delta)); }
 
   function loadDayNotice() {
     const date = getSelectedDate();
@@ -2447,7 +2568,6 @@
     headerRow.style.gridTemplateColumns = colTemplate;
     headerRow.innerHTML = `<div class="tt-th th-time">시간</div>` + depts.map(d => `<div class="tt-th" style="background:${esc(d.color || "#e2e8f0")};">${esc(d.name)}</div>`).join("");
 
-    // 환자별 도수(M)·충격파(T) 누적 완료 회차 집계
     const mtCountMap = new Map();
     state.bookings.forEach(bk => {
       if (bk.status !== "완료" || !bk.chartNo) return;
@@ -3202,7 +3322,7 @@
   window.applyRemoteStateFromCloud = applyRemoteStateFromCloud;
   window.updateCloudSyncUI = updateCloudSyncUI;
 
-  function renderAll() { loadDayNotice(); renderTimetable(); renderDashboard(); renderPatients(); }
+  function renderAll() { loadDayNotice(); renderBottomDateBar(); renderTimetable(); renderDashboard(); renderPatients(); }
 
   function initApp() {
     try {
