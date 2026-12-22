@@ -2927,6 +2927,12 @@
       document.getElementById("fStatus").value = "예약";
     }
     document.getElementById("bookingModal").classList.add("open");
+    if (!editId) {
+      setTimeout(() => {
+        const chartEl = document.getElementById("fChartNo");
+        if (chartEl) chartEl.focus();
+      }, 30);
+    }
   }
 
   function instantStatus(newStatus) {
