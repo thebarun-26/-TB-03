@@ -1531,11 +1531,11 @@
         </div>
         <div class="form-field">
           <label>환자명 *</label>
-          <input type="text" id="fName" placeholder="예: 김도현" required />
+          <input type="text" id="fName" placeholder="예: 김도현" required oninput="updateBookingSlotHint()" />
         </div>
         <div class="form-field">
           <label>연락처 뒤 4자리</label>
-          <input type="text" id="fPhone" maxlength="4" placeholder="예: 4821" />
+          <input type="text" id="fPhone" maxlength="4" placeholder="예: 4821" oninput="updateBookingSlotHint()" />
         </div>
         <div class="form-field">
           <label>담당자 (치료사 · 원장)</label>
@@ -1543,7 +1543,7 @@
         </div>
         <div class="form-field">
           <label>예약 상태</label>
-          <select id="fStatus" onchange="bookingStatusTouched = true">
+          <select id="fStatus" onchange="bookingStatusTouched = true; updateBookingSlotHint();">
             <option value="예약">예약</option>
             <option value="완료">완료</option>
             <option value="취소">취소</option>
@@ -2085,8 +2085,8 @@
       <strong style="color:var(--primary);">💡 자동 실시간 공유 안내</strong>
       <ol>
         <li><strong>메인·보조 PC 구분 없음:</strong> 어떤 컴퓨터에서 사이트를 열든 자동으로 Firebase 서버 DB(<code>thebarun-d0e52</code>)에 연결됩니다.</li>
-        <li><strong>실시간 자동 저장:</strong> 예약 등록·이동·삭제·마감·색칠·설정이 1초 만에 서버에 저장되고 열려 있는 모든 PC에 동시 반영됩니다.</li>
-        <li><strong>기존 백업 데이터 올리기:</strong> 예전 PC에서 받은 백업(JSON) 파일이 있다면 상단 <b>[복원]</b> 버튼으로 불러오면 서버와 모든 PC에 즉시 반영됩니다.</li>
+        <li><strong>실시간 자동 저장:</strong> 예약 등록·이동·삭제·마감·색칠·설정·취소자 자동 복구가 서버에 저장되고 열려 있는 모든 PC에 반영됩니다.</li>
+        <li><strong>기존 백업 데이터 올리기:</strong> 예전 PC에서 받은 백업(JSON) 파일이 있다면 상단 <b>[복원]</b> 버튼으로 불러오면 서버와 모든 PC에 반영됩니다.</li>
       </ol>
     </div>
 
@@ -2729,7 +2729,9 @@
     } else if (deferredRemoteSlotColors) {
       const pending = deferredRemoteSlotColors;
       deferredRemoteSlotColors = null;
-      applyRemoteStateFromCloud({ type: "slotColors", data: pending.data, updatedAt: pending.updatedAt });
+      if (pending.updatedAt >= slotColorsUpdatedAt) {
+        applyRemoteStateFromCloud({ type: "slotColors", data: pending.data, updatedAt: pending.updatedAt });
+      }
     }
   }
 
@@ -3251,9 +3253,10 @@
     document.getElementById("fDate").value = getLocalDateStr(Number(t3.rebookOffset) || 1);
     syncTimeOptions(t3.rebookTime || "10:00");
     document.getElementById("fChartNo").value = chartNo; document.getElementById("fName").value = name; document.getElementById("fPhone").value = phone === "-" ? "" : phone;
+    updateBookingSlotHint();
   }
 
-  // ==================== BOOKING MODAL ====================
+  // ==================== BOOKING MODAL & CANCELLED DUPLICATE PREVENTION ====================
   function populatePartSelect(selId, includeGroups = false) {
     let html = includeGroups ? `<option value="ALL">전 부서 (진료실 + 모든 치료실)</option><option value="CLINIC_ALL">진료실 전체</option><option value="THERAPY_ALL">치료실 전체</option>` : "";
     html += getAllDepartments().map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join("");
@@ -3291,6 +3294,31 @@
     updateBookingSlotHint();
   }
 
+  function findCancelledBookingOnDate(date, part, time, chartNo, name = "", phone = "", excludeId = null) {
+    if (!date) return null;
+    const cNo = String(chartNo || "").trim().toLowerCase();
+    const nm = String(name || "").trim().toLowerCase();
+    const ph = String(phone || "").trim();
+    if (!cNo && !nm) return null;
+
+    const candidates = (state.bookings || []).filter(b => {
+      if (b.id === excludeId || b.date !== date || b.status !== "취소") return false;
+      const bNo = String(b.chartNo || "").trim().toLowerCase();
+      if (cNo && bNo) return bNo === cNo;
+      if (cNo && !bNo) return false;
+      const bNm = String(b.name || "").trim().toLowerCase();
+      const bPh = String(b.phone || "").trim();
+      if (!nm || bNm !== nm) return false;
+      return (!ph || !bPh || ph === bPh);
+    });
+    if (!candidates.length) return null;
+    return (
+      candidates.find(b => b.part === part && b.time === time) ||
+      candidates.find(b => b.part === part) ||
+      candidates[0]
+    );
+  }
+
   function updateBookingSlotHint() {
     const wrap = document.getElementById("bookingSlotHintWrap"), box = document.getElementById("bookingSlotHint");
     const date = document.getElementById("fDate").value, part = document.getElementById("fPart").value, subItem = document.getElementById("fSubItem").value, time = document.getElementById("fTime").value, editId = document.getElementById("editId").value || null;
@@ -3298,19 +3326,27 @@
     const span = getSlotSpan(part, subItem), blk = getEffectiveBlock(date, part, time);
     const otherOverlaps = getOverlappingBookings(date, part, time, span, editId), allOverlaps = editId ? getOverlappingBookings(date, part, time, span, null) : otherOverlaps;
     const hitsOrigOnly = !!editId && otherOverlaps.length === 0 && allOverlaps.length > 0;
+    const statusVal = document.getElementById("fStatus").value;
+    const chartNo = document.getElementById("fChartNo").value, name = document.getElementById("fName").value, phone = document.getElementById("fPhone").value;
+    const matchedCancelled = (!editId && statusVal !== "취소") ? findCancelledBookingOnDate(date, part, time, chartNo, name, phone, editId) : null;
+
     wrap.style.display = "block";
     if (blk) { box.className = "slot-status-hint busy"; box.textContent = `⛔ 선택한 시간(${time})은 "${blk.reason}" 마감 상태입니다.`; }
     else if (otherOverlaps.length) { box.className = "slot-status-hint busy"; const info = otherOverlaps.map(x => `${x.name}(${x.time}, ${x.subItem || ""})`).join(", "); box.textContent = state.settings.tab1.preventOverlap ? `🚫 이미 다른 예약이 차 있는 시간입니다: ${info}` : `⚠️ 동시간 기존 예약 있음: ${info}`; }
     else if (hitsOrigOnly) { box.className = "slot-status-hint ok"; box.textContent = state.settings.tab1.preventOverlap ? `ℹ️ 현재 예약 칸(${time})입니다. [변경]은 내용 수정, [추가]는 다른 날짜·시간 선택 후 눌러주세요.` : `✅ 현재 예약 칸(${time})입니다. [변경]은 내용 수정, [추가]는 동시간 중복 추가됩니다.`; }
+    else if (matchedCancelled) { box.className = "slot-status-hint ok"; box.textContent = `↩️ 취소자 현황에 [${matchedCancelled.time} · ${matchedCancelled.part}] 취소 내역이 있습니다. 저장 시 새로 추가하지 않고 이 예약칸(${time})으로 이동합니다.`; }
     else if (editId) { box.className = "slot-status-hint ok"; box.textContent = `✅ 빈 시간(${time} · ${span * 10}분) — [변경] 시 이 칸으로 이동, [추가] 시 기존 유지+새 칸에 추가`; }
     else { box.className = "slot-status-hint ok"; box.textContent = `✅ 예약 가능한 빈 시간입니다 (${time} · ${span * 10}분 소요)`; }
   }
 
   function onPartChange() { const d = getDeptByName(document.getElementById("fPart").value); syncSubItems(); syncTimeOptions(document.getElementById("fTime").value); if (d && d.defaultStaff) document.getElementById("fStaff").value = d.defaultStaff; }
   function autofillPatient() {
-    const chartNo = document.getElementById("fChartNo").value.trim(); if (!chartNo) return;
-    const src = state.patients[chartNo] || state.bookings.find(b => b.chartNo === chartNo);
-    if (src) { document.getElementById("fName").value = src.name || ""; document.getElementById("fPhone").value = src.phone || ""; }
+    const chartNo = document.getElementById("fChartNo").value.trim();
+    if (chartNo) {
+      const src = state.patients[chartNo] || state.bookings.find(b => b.chartNo === chartNo);
+      if (src) { document.getElementById("fName").value = src.name || ""; document.getElementById("fPhone").value = src.phone || ""; }
+    }
+    updateBookingSlotHint();
   }
 
   function openBookingModal(editId = null, presetPart = null, presetTime = null) {
@@ -3361,7 +3397,11 @@
   function commitBookingSave(rec, targetEditId, actionMode) {
     if (targetEditId) {
       const idx = state.bookings.findIndex(x => x.id === targetEditId);
-      if (idx !== -1) { pushUndo(`${rec.name} 예약 변경`, { skipMeta: true, booking: deepClone(state.bookings[idx]) }); state.bookings[idx] = rec; }
+      if (idx !== -1) {
+        const undoLabel = actionMode === "restore" ? `${rec.name} 취소→예약 이동` : `${rec.name} 예약 변경`;
+        pushUndo(undoLabel, { skipMeta: true, booking: deepClone(state.bookings[idx]) });
+        state.bookings[idx] = rec;
+      }
     } else {
       pushUndo(`${rec.name} 예약 ${actionMode === "add" ? "추가" : "등록"}`, { skipMeta: true, deletedBookingId: rec.id });
       state.bookings.push(rec);
@@ -3370,7 +3410,8 @@
     if (rec.chartNo && !state.patients[rec.chartNo]) { state.patients[rec.chartNo] = { name: rec.name, phone: rec.phone, memo: "", happyDone: false, happyDate: "", happyMemo: "" }; metaChanged = true; }
     saveState({ skipMeta: !metaChanged, booking: rec });
     document.getElementById("selectedDate").value = rec.date; persistSelectedDate(rec.date); closeModal("bookingModal"); renderAll();
-    if (actionMode === "add") showToast(`기존 예약은 유지하고 ${rec.name}님 예약(${rec.date} ${rec.time})을 새로 추가했습니다.`, true);
+    if (actionMode === "restore") showToast(`↩️ 취소자 현황에 있던 ${rec.name}님 예약을 [${rec.date} ${rec.time} · ${rec.part}](으)로 이동했습니다.`, true);
+    else if (actionMode === "add") showToast(`기존 예약은 유지하고 ${rec.name}님 예약(${rec.date} ${rec.time})을 새로 추가했습니다.`, true);
     else if (actionMode === "edit") showToast(`${rec.name}님 기존 예약이 [${rec.date} ${rec.time}](으)로 변경되었습니다.`, true);
     else showToast(`${rec.name}님 예약이 저장되었습니다.`, true);
   }
@@ -3379,21 +3420,28 @@
     const form = document.getElementById("bookingForm"); if (!form.reportValidity()) return;
     const editId = document.getElementById("editId").value, isEdit = (action === "edit" && !!editId), isAddFrom = (action === "add" && !!editId);
     const date = document.getElementById("fDate").value, part = document.getElementById("fPart").value, subItem = document.getElementById("fSubItem").value, time = document.getElementById("fTime").value;
+    const chartNo = document.getElementById("fChartNo").value.trim(), name = document.getElementById("fName").value.trim(), phone = document.getElementById("fPhone").value.trim();
     let status = normalizeStatus(document.getElementById("fStatus").value), isFirst = document.getElementById("fIsFirst").checked;
     if (!time) { showAlert("휴무일이거나 예약 가능한 시간이 없습니다."); return; }
     if (isAddFrom) { if (!bookingStatusTouched && status !== "예약") status = "예약"; if (!bookingFirstTouched) isFirst = false; }
+
+    let matchedCancelled = null;
+    if ((action === "new" || action === "add") && status !== "취소") {
+      matchedCancelled = findCancelledBookingOnDate(date, part, time, chartNo, name, phone, null);
+    }
+    const targetEditId = isEdit ? editId : (matchedCancelled ? matchedCancelled.id : null);
+    const effectiveAction = (!isEdit && matchedCancelled) ? "restore" : action;
+
     const rec = {
-      id: isEdit ? editId : ("B" + Date.now() + "_" + Math.floor(Math.random() * 1000)),
+      id: targetEditId || ("B" + Date.now() + "_" + Math.floor(Math.random() * 1000)),
       date, part, subItem, time,
-      chartNo: document.getElementById("fChartNo").value.trim(),
-      name: document.getElementById("fName").value.trim(),
-      phone: document.getElementById("fPhone").value.trim(),
+      chartNo, name, phone,
       staff: document.getElementById("fStaff").value,
       note: document.getElementById("fNote").value.trim(),
       status, isFirst, isSameDay: document.getElementById("fIsSameDay").checked,
       cardColor: document.getElementById("fCardColor").value || ""
     };
-    const span = getSlotSpan(part, subItem), excludeId = isEdit ? editId : null;
+    const span = getSlotSpan(part, subItem), excludeId = targetEditId;
     if (status !== "취소" && state.settings.tab1.preventOverlap) {
       const overlaps = getOverlappingBookings(date, part, time, span, excludeId);
       if (overlaps.length > 0) { showAlert(`[${part} ${time}] 시간대에 이미 예약(${overlaps.map(x => `${x.name}(${x.time})`).join(", ")})이 차 있어 진행할 수 없습니다.`, "예약 중복 차단"); return; }
@@ -3401,9 +3449,9 @@
     const sec = getDaySchedule(date).sections.find(s => s.slots.includes(time));
     if (sec && status !== "취소") {
       const { blockedReason } = checkRangeConflict(date, sec.slots, part, sec.slots.indexOf(time), span);
-      if (blockedReason) { showConfirm(`[${part} ${time}] 구간에 "${blockedReason}" 마감 시간대가 포함되어 있습니다. 그래도 저장할까요?`, () => commitBookingSave(rec, excludeId, action), "마감 구간 등록 확인"); return; }
+      if (blockedReason) { showConfirm(`[${part} ${time}] 구간에 "${blockedReason}" 마감 시간대가 포함되어 있습니다. 그래도 저장할까요?`, () => commitBookingSave(rec, excludeId, effectiveAction), "마감 구간 등록 확인"); return; }
     }
-    commitBookingSave(rec, excludeId, action);
+    commitBookingSave(rec, excludeId, effectiveAction);
   }
 
   function saveBooking(e) { e.preventDefault(); submitBookingAction(document.getElementById("editId").value ? "edit" : "new"); }
@@ -3787,12 +3835,16 @@
     if (lastAckedSlotColorsSeq >= slotColorsSeq) slotColorsHasUnsyncedLocal = false;
   }
 
+  function deferRemoteSlotColors(data, updatedAt) {
+    deferredRemoteSlotColors = { data: deepClone(data || {}), updatedAt: Number(updatedAt) || 0 };
+  }
+
   function applyRemoteStateFromCloud(payload) {
     isApplyingRemote = true;
     try {
       const settingsTab = document.getElementById("tab-settings");
       if (payload.type === "meta" && payload.data) {
-        // 빈칸 색칠(slotColors)은 별도 문서로 관리하므로 meta 스냅샷이 절대 덮어쓰지 않도록 유지
+        // 빈칸 색칠(slotColors)은 별도 문서로 관리하므로 meta 스냅샷이 덮어쓰지 않도록 유지
         state = normalizeState({
           settings: payload.data.settings || state.settings,
           blocks: payload.data.blocks || state.blocks,
@@ -3820,6 +3872,7 @@
   window.getAppStateForSync = () => state;
   window.getSlotColorsMeta = () => ({ slotColors: state.slotColors || {}, updatedAt: slotColorsUpdatedAt, seq: slotColorsSeq, lastAckedSeq: lastAckedSlotColorsSeq, hasUnsynced: slotColorsHasUnsyncedLocal });
   window.onSlotColorsPushAck = onSlotColorsPushAck;
+  window.deferRemoteSlotColors = deferRemoteSlotColors;
   window.isPaintingActive = () => isPaintingDrag;
   window.applyRemoteStateFromCloud = applyRemoteStateFromCloud;
   window.updateCloudSyncUI = updateCloudSyncUI;
@@ -4005,14 +4058,19 @@
               ? window.getSlotColorsMeta()
               : { updatedAt: 0, seq: 0, lastAckedSeq: 0, hasUnsynced: false };
             const isSelfEcho = !!(currentUser && remoteUid === currentUser.uid);
-            const isStaleSelf = isSelfEcho && remoteSeq <= metaInfo.seq;
+            const isStaleSelf = isSelfEcho && (
+              remoteUpdatedAt < metaInfo.updatedAt ||
+              (remoteUpdatedAt === metaInfo.updatedAt && remoteSeq <= metaInfo.seq)
+            );
             const hasPendingLocal = metaInfo.hasUnsynced || metaInfo.seq > metaInfo.lastAckedSeq;
             const isOlderInitial = !hasReceivedFirstSlotColors && remoteUpdatedAt < metaInfo.updatedAt;
             hasReceivedFirstSlotColors = true;
 
             if (!isStaleSelf && !hasPendingLocal && !isOlderInitial) {
               if (typeof window.isPaintingActive === "function" && window.isPaintingActive()) {
-                window._deferredRemoteSlotColorsRef?.(parsedColors, remoteUpdatedAt);
+                if (typeof window.deferRemoteSlotColors === "function") {
+                  window.deferRemoteSlotColors(parsedColors, remoteUpdatedAt);
+                }
               } else if (typeof window.applyRemoteStateFromCloud === "function") {
                 window.applyRemoteStateFromCloud({ type: "slotColors", data: parsedColors, updatedAt: remoteUpdatedAt });
               }
@@ -4137,10 +4195,6 @@
     autoStartTriggered = true;
     connectDefault().catch(() => {});
   }
-
-  window._deferredRemoteSlotColorsRef = (data, updatedAt) => {
-    window.__pendingScFromCloud = { data, updatedAt };
-  };
 
   window.CloudSync = {
     isConnected: () => !!currentUser && !!fbDb,
