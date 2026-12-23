@@ -39,7 +39,7 @@
     }
     body.is-dragging .booking-card { pointer-events: none !important; }
     body.is-dragging .cancel-item { pointer-events: none !important; }
-    body.is-paint-mode .slot-cell { cursor: cell; }
+    body.is-paint-mode .slot-cell { cursor: cell; touch-action: none; }
     body.is-paint-mode .booking-card { cursor: crosshair; }
     body.is-paint-painting { user-select: none; }
 
@@ -443,11 +443,11 @@
       border-bottom: 1px solid #e2e8f0;
       position: relative;
       cursor: pointer;
-      transition: filter 0.1s, background 0.1s;
+      transition: filter 0.1s;
     }
     .slot-cell.hour-start { border-top: 2px solid #64748b; }
     .tt-col.col-highlight .slot-cell.half-start { border-top: 1px solid #94a3b8; }
-    .slot-cell:hover { background: #eff6ff; }
+    .slot-cell:not(.slot-painted):hover { background: #eff6ff; }
     .slot-cell.slot-painted:hover { filter: brightness(0.95); }
 
     .slot-cell.slot-blocked {
@@ -1210,7 +1210,7 @@
         <input type="color" id="paintColorPicker" value="#fef08a" title="직접 색상 고르기" oninput="selectPaintColor(this.value)" />
         <button type="button" class="btn-xs btn-eraser" id="btnPaintEraser" onclick="togglePaintEraser()">🧹 색 지우기</button>
         <button type="button" class="btn-xs btn-danger" onclick="clearDaySlotColors()">선택일 색칠 전체 삭제</button>
-        <button type="button" class="btn-primary btn-xs" onclick="togglePaintMode()">색칠 모드 종료</button>
+        <button type="button" class="btn-primary btn-xs" onclick="togglePaintMode(false)">색칠 모드 종료</button>
       </div>
     </div>
 
@@ -2196,7 +2196,9 @@
 
   let state = { settings: getDefaultSettings(), bookings: [], blocks: {}, slotColors: {}, notices: {}, patients: {} };
   let blockMode = false, paintMode = false, paintColor = "#fef08a", paintEraser = false;
-  let isPaintingDrag = false, paintStrokeChanged = false;
+  let isPaintingDrag = false, paintStrokeChanged = false, lastPaintedCellKey = "";
+  let slotColorsUpdatedAt = 0, slotColorsSeq = 0, lastAckedSlotColorsSeq = 0, slotColorsHasUnsyncedLocal = false;
+  let deferredRemoteSlotColors = null;
   let draggingBookingId = null, undoStack = [], toastTimer = null;
   let dialogCallback = null, dialogExpectedText = null, isApplyingRemote = false;
   let storageOk = { ls: false, idb: false }, lastSavedTs = 0;
@@ -2238,12 +2240,15 @@
   function undoLastAction() {
     if (!undoStack.length) { showToast("되돌릴 작업이 없습니다.", false); return; }
     const entry = undoStack.pop();
-    state.bookings = entry.bookings;
-    state.blocks = entry.blocks;
-    state.slotColors = entry.slotColors || {};
-    state.notices = entry.notices;
+    const opts = entry.undoSyncOpts || { syncAllBookings: true };
+    if (opts.slotColorsChanged) state.slotColors = deepClone(entry.slotColors || {});
+    if (!opts.paintOnly) {
+      state.bookings = entry.bookings;
+      state.blocks = entry.blocks;
+      state.notices = entry.notices;
+    }
     updateUndoButton();
-    saveState(entry.undoSyncOpts || { syncAllBookings: true });
+    saveState(opts);
     renderAll();
     showToast(`↩️ [${entry.label}] 작업을 되돌렸습니다.`, undoStack.length > 0);
   }
@@ -2349,11 +2354,12 @@
       tab3: { ...def.tab3, ...(rs.tab3 || {}), selectedColumns: (rs.tab3 && Array.isArray(rs.tab3.selectedColumns)) ? rs.tab3.selectedColumns : [] }
     };
     const bookings = Array.isArray(raw.bookings) ? raw.bookings.map(b => ({ ...b, status: normalizeStatus(b.status), cardColor: b.cardColor || "" })) : [];
+    const slotColors = (raw.slotColors && typeof raw.slotColors === "object" && !Array.isArray(raw.slotColors)) ? raw.slotColors : {};
     return {
       settings: mergedSettings,
       bookings,
       blocks: (raw.blocks && typeof raw.blocks === "object") ? raw.blocks : {},
-      slotColors: (raw.slotColors && typeof raw.slotColors === "object") ? raw.slotColors : {},
+      slotColors,
       notices: (raw.notices && typeof raw.notices === "object") ? raw.notices : {},
       patients: (raw.patients && typeof raw.patients === "object") ? raw.patients : {}
     };
@@ -2406,11 +2412,30 @@
   function saveState(syncOpts = {}) {
     const ts = Date.now();
     lastSavedTs = ts;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, _savedAt: ts })); storageOk.ls = true; updateAutosaveLabel(); } catch (err) { storageOk.ls = false; }
-    saveToIDB({ savedAt: ts, data: state });
+
+    if (!isApplyingRemote && syncOpts.slotColorsChanged) {
+      slotColorsUpdatedAt = Math.max(ts, slotColorsUpdatedAt + 1);
+      slotColorsSeq += 1;
+      slotColorsHasUnsyncedLocal = true;
+    }
+
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        ...state,
+        _savedAt: ts,
+        _slotColorsUpdatedAt: slotColorsUpdatedAt
+      }));
+      storageOk.ls = true;
+      updateAutosaveLabel();
+    } catch (err) { storageOk.ls = false; }
+
+    saveToIDB({ savedAt: ts, slotColorsUpdatedAt, data: state });
 
     if (!isApplyingRemote && window.CloudSync && window.CloudSync.isConnected()) {
       if (syncOpts.skipMeta !== true) window.CloudSync.scheduleMetaSync(state);
+      if (syncOpts.slotColorsChanged) {
+        window.CloudSync.pushSlotColorsNow(state.slotColors, slotColorsUpdatedAt, slotColorsSeq);
+      }
       if (syncOpts.booking) window.CloudSync.upsertBooking(syncOpts.booking);
       if (syncOpts.deletedBookingId) window.CloudSync.deleteBooking(syncOpts.deletedBookingId);
       if (syncOpts.syncAllBookings) window.CloudSync.syncAllBookings(state.bookings);
@@ -2426,7 +2451,8 @@
       if (rawStr) {
         const parsed = JSON.parse(rawStr);
         state = normalizeState(parsed);
-        lastSavedTs = parsed._savedAt || 1;
+        lastSavedTs = Number(parsed._savedAt) || 1;
+        slotColorsUpdatedAt = Number(parsed._slotColorsUpdatedAt) || 0;
         updateAutosaveLabel("로컬 캐시 불러옴", false);
         return;
       }
@@ -2437,11 +2463,24 @@
   async function restoreFromIDBIfNeeded() {
     const idbRec = await loadFromIDB();
     if (idbRec && idbRec.data) {
-      const idbTs = idbRec.savedAt || 1;
+      const idbTs = Number(idbRec.savedAt) || 1;
+      const idbScTs = Number(idbRec.slotColorsUpdatedAt) || 0;
+      const keepColors = state.slotColors;
+      const keepScTs = slotColorsUpdatedAt;
       if (lastSavedTs === 0 || idbTs > lastSavedTs || ((state.bookings || []).length === 0 && (idbRec.data.bookings || []).length > 0)) {
         state = normalizeState(idbRec.data);
         lastSavedTs = idbTs;
+        if (keepScTs > idbScTs || (Object.keys(keepColors).length > 0 && Object.keys(state.slotColors).length === 0)) {
+          state.slotColors = keepColors;
+          slotColorsUpdatedAt = keepScTs;
+        } else {
+          slotColorsUpdatedAt = idbScTs;
+        }
         applyThemeAndMeta(); renderAll();
+      } else if (idbScTs > slotColorsUpdatedAt && idbRec.data.slotColors) {
+        state.slotColors = deepClone(idbRec.data.slotColors);
+        slotColorsUpdatedAt = idbScTs;
+        renderTimetable();
       }
     }
   }
@@ -2452,6 +2491,7 @@
   }
 
   function flushPendingInputs() {
+    try { if (isPaintingDrag || paintStrokeChanged) finishPaintStroke(); } catch (e) {}
     try { persistSelectedDate(getSelectedDate()); } catch (e) {}
     try {
       const date = getSelectedDate();
@@ -2608,13 +2648,15 @@
     saveState();
   }
 
-  // ==================== PAINT MODE (SLOT & CARD COLORING) ====================
+  // ==================== PAINT MODE (POINTER DRAG + DEDICATED SYNC) ====================
   function togglePaintMode(forceState = null) {
     const next = forceState !== null ? !!forceState : !paintMode;
+    if (!next && isPaintingDrag) finishPaintStroke();
     paintMode = next;
     if (paintMode && blockMode) toggleBlockMode(false);
     isPaintingDrag = false;
     paintStrokeChanged = false;
+    lastPaintedCellKey = "";
     document.body.classList.toggle("is-paint-mode", paintMode);
     document.body.classList.remove("is-paint-painting");
     const btn = document.getElementById("btnPaintMode");
@@ -2649,13 +2691,17 @@
   function paintSlotCellElement(cellEl) {
     if (!cellEl || cellEl.classList.contains("slot-blocked")) return;
     const date = getSelectedDate(), part = cellEl.dataset.part, time = cellEl.dataset.time;
+    if (!part || !time) return;
     const key = `${date}|${part}|${time}`;
+    if (isPaintingDrag && lastPaintedCellKey === key) return;
+    lastPaintedCellKey = key;
+
     const nextColor = paintEraser ? "" : paintColor;
     const curColor = (state.slotColors && state.slotColors[key]) ? state.slotColors[key] : "";
     if (curColor.toLowerCase() === nextColor.toLowerCase()) return;
 
     if (!paintStrokeChanged) {
-      pushUndo(paintEraser ? "예약칸 색 지우기" : "예약칸 색칠", { skipMeta: false });
+      pushUndo(paintEraser ? "예약칸 색 지우기" : "예약칸 색칠", { skipMeta: true, slotColorsChanged: true, paintOnly: true });
       paintStrokeChanged = true;
     }
     if (!state.slotColors || typeof state.slotColors !== "object") state.slotColors = {};
@@ -2670,16 +2716,35 @@
     }
   }
 
-  function onSlotMouseDown(e) {
-    if (!paintMode || e.button !== 0) return;
+  function finishPaintStroke() {
+    if (!isPaintingDrag && !paintStrokeChanged) return;
+    isPaintingDrag = false;
+    lastPaintedCellKey = "";
+    document.body.classList.remove("is-paint-painting");
+    if (paintStrokeChanged) {
+      paintStrokeChanged = false;
+      deferredRemoteSlotColors = null;
+      saveState({ skipMeta: true, slotColorsChanged: true });
+      showToast(paintEraser ? "선택한 칸 색칠을 지웠습니다." : "선택한 칸을 색칠했습니다.", true);
+    } else if (deferredRemoteSlotColors) {
+      const pending = deferredRemoteSlotColors;
+      deferredRemoteSlotColors = null;
+      applyRemoteStateFromCloud({ type: "slotColors", data: pending.data, updatedAt: pending.updatedAt });
+    }
+  }
+
+  function onSlotPointerDown(e) {
+    if (!paintMode) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
     isPaintingDrag = true;
     paintStrokeChanged = false;
+    lastPaintedCellKey = "";
     document.body.classList.add("is-paint-painting");
     paintSlotCellElement(e.currentTarget);
   }
 
-  function onSlotMouseEnter(e) {
+  function onSlotPointerEnter(e) {
     if (!paintMode || !isPaintingDrag) return;
     paintSlotCellElement(e.currentTarget);
   }
@@ -2701,9 +2766,9 @@
     const keys = Object.keys(state.slotColors || {}).filter(k => k.startsWith(date + "|"));
     if (!keys.length) { showToast("선택한 날짜에 칠해진 빈 칸이 없습니다."); return; }
     showConfirm(`${date} 날짜에 색칠된 예약칸 ${keys.length}개의 색상을 모두 지울까요?`, () => {
-      pushUndo(`${date} 칸 색칠 전체 삭제`, { skipMeta: false });
+      pushUndo(`${date} 칸 색칠 전체 삭제`, { skipMeta: true, slotColorsChanged: true, paintOnly: true });
       keys.forEach(k => delete state.slotColors[k]);
-      saveState({ skipMeta: false });
+      saveState({ skipMeta: true, slotColorsChanged: true });
       renderTimetable();
       showToast(`${date} 칸 색칠을 모두 지웠습니다.`, true);
     }, "칸 색칠 전체 삭제");
@@ -2948,7 +3013,7 @@
             const blkCls = effBlock ? (effBlock.isAuto ? "slot-blocked auto-block" : "slot-blocked") : (cellColor ? "slot-painted" : "");
             const bgStyle = cellColor ? `style="background-color:${esc(cellColor)};"` : "";
             const inner = effBlock ? `<span class="block-label" title="${esc(effBlock.reason)}">${effBlock.isAuto ? "⛔" : "🔒"} ${esc(effBlock.reason)}</span>` : `<span class="add-plus">+</span>`;
-            colsHtml += `<div class="slot-cell ${t.endsWith(":00") ? "hour-start" : ""} ${t.endsWith(":30") ? "half-start" : ""} ${blkCls}" ${bgStyle} data-part="${esc(part)}" data-time="${t}" data-sec="${sec.id}" data-idx="${idx}" onmousedown="onSlotMouseDown(event)" onmouseenter="onSlotMouseEnter(event)" onclick="handleSlotClick('${escJsAttr(part)}','${escJsAttr(t)}')" ondragover="onSlotDragOver(event)" ondrop="onSlotDrop(event)">${inner}</div>`;
+            colsHtml += `<div class="slot-cell ${t.endsWith(":00") ? "hour-start" : ""} ${t.endsWith(":30") ? "half-start" : ""} ${blkCls}" ${bgStyle} data-part="${esc(part)}" data-time="${t}" data-sec="${sec.id}" data-idx="${idx}" onpointerdown="onSlotPointerDown(event)" onpointerenter="onSlotPointerEnter(event)" onclick="handleSlotClick('${escJsAttr(part)}','${escJsAttr(t)}')" ondragover="onSlotDragOver(event)" ondrop="onSlotDrop(event)">${inner}</div>`;
           });
           const colItems = [];
           dayBookings.filter(b => b.part === part).forEach(b => {
@@ -3584,7 +3649,7 @@
     document.getElementById("settingsDeptList").innerHTML = depts.map((d, dIdx) => `<div class="dept-card ${d.visible === false ? "is-hidden" : ""}"><div class="dept-head-row"><input type="color" value="${esc(d.color || "#bfdbfe")}" onchange="updateDeptField('${escJsAttr(d.id)}','color',this.value)" /><input type="text" value="${esc(d.name)}" style="width:140px; font-weight:800;" onchange="renameDepartment('${escJsAttr(d.id)}', this.value)" /><select onchange="updateDeptField('${escJsAttr(d.id)}','category',this.value)"><option value="진료" ${d.category === "진료" ? "selected" : ""}>진료</option><option value="치료" ${d.category === "치료" ? "selected" : ""}>치료</option></select><select onchange="updateDeptField('${escJsAttr(d.id)}','defaultStaff',this.value)">${staffOpts.replace(`value="${esc(d.defaultStaff || "")}"`, `value="${esc(d.defaultStaff || "")}" selected`)}</select><label class="check-item"><input type="checkbox" ${d.highlightBorder ? "checked" : ""} onchange="updateDeptField('${escJsAttr(d.id)}','highlightBorder',this.checked)" /> 강조선</label><label class="check-item"><input type="checkbox" ${d.visible !== false ? "checked" : ""} onchange="updateDeptField('${escJsAttr(d.id)}','visible',this.checked)" /> 표시</label><div style="margin-left:auto; display:flex; gap:4px;"><button type="button" class="btn-xs" ${dIdx === 0 ? "disabled" : ""} onclick="moveDepartment('${escJsAttr(d.id)}', -1)">▲</button><button type="button" class="btn-xs" ${dIdx === depts.length - 1 ? "disabled" : ""} onclick="moveDepartment('${escJsAttr(d.id)}', 1)">▼</button><button type="button" class="btn-xs btn-danger" onclick="deleteDepartment('${escJsAttr(d.id)}')">삭제</button></div></div><div class="subitem-list">${(d.subItems || []).map((si, sIdx) => `<span class="subitem-chip"><input type="text" value="${esc(si.name)}" style="width:82px; padding:3px 6px; font-weight:700;" onchange="renameSubItem('${escJsAttr(d.id)}', ${sIdx}, this.value)" /><select style="padding:3px 4px;" onchange="updateSubItemDuration('${escJsAttr(d.id)}', ${sIdx}, this.value)">${durOpts.map(m => `<option value="${m}" ${Number(si.duration || 10) === m ? "selected" : ""}>${m}분</option>`).join("")}</select><button type="button" class="btn-xs btn-danger" onclick="deleteSubItem('${escJsAttr(d.id)}', ${sIdx})">×</button></span>`).join("")}<button type="button" class="btn-xs btn-soft" onclick="addSubItem('${escJsAttr(d.id)}')">+ 세부메뉴</button></div></div>`).join("");
   }
   function addDepartment() { let name = "새 부서", n = 1; while (getDeptByName(name)) { n++; name = `새 부서 ${n}`; } state.settings.departments.push({ id: "dept_" + Date.now(), name, category: "치료", color: "#cbd5e1", defaultStaff: "", highlightBorder: false, visible: true, subItems: [{ name: "기본", duration: 10 }] }); saveState(); renderSettingsTab(); renderAll(); showToast(`'${name}' 부서가 추가되었습니다.`); }
-  function renameDepartment(id, raw) { const d = state.settings.departments.find(x => x.id === id); if (!d) return; const n = String(raw || "").trim(); if (!n) { showAlert("부서명은 비워둘 수 없습니다."); renderSettingsDepartments(); return; } if (n !== d.name && getDeptByName(n)) { showAlert("이미 같은 이름의 부서가 있습니다."); renderSettingsDepartments(); return; } const o = d.name; d.name = n; propagateDeptRename(o, n); saveState({ syncAllBookings: true }); renderSettingsTab(); renderAll(); }
+  function renameDepartment(id, raw) { const d = state.settings.departments.find(x => x.id === id); if (!d) return; const n = String(raw || "").trim(); if (!n) { showAlert("부서명은 비워둘 수 없습니다."); renderSettingsDepartments(); return; } if (n !== d.name && getDeptByName(n)) { showAlert("이미 같은 이름의 부서가 있습니다."); renderSettingsDepartments(); return; } const o = d.name; d.name = n; propagateDeptRename(o, n); saveState({ syncAllBookings: true, slotColorsChanged: true }); renderSettingsTab(); renderAll(); }
   function updateDeptField(id, f, v) { const d = state.settings.departments.find(x => x.id === id); if (!d) return; d[f] = v; saveState(); renderSettingsDepartments(); renderAll(); }
   function moveDepartment(id, dir) { const arr = state.settings.departments, i = arr.findIndex(x => x.id === id), ni = i + dir; if (i < 0 || ni < 0 || ni >= arr.length) return; [arr[i], arr[ni]] = [arr[ni], arr[i]]; saveState(); renderSettingsDepartments(); renderAll(); }
   function deleteDepartment(id) { if (state.settings.departments.length <= 1) { showAlert("최소 1개 이상의 부서가 필요합니다."); return; } const d = state.settings.departments.find(x => x.id === id); if (!d) return; showConfirm(`'${d.name}' 부서를 삭제할까요?`, () => { state.settings.departments = state.settings.departments.filter(x => x.id !== id); saveState(); renderSettingsTab(); renderAll(); }, "부서 삭제"); }
@@ -3621,7 +3686,7 @@
   function addAutoRule() { const dow = Number(document.getElementById("ruleDow").value), partName = document.getElementById("rulePart").value, allDay = document.getElementById("ruleAllDay").checked, start = document.getElementById("ruleStart").value || "14:00", end = document.getElementById("ruleEnd").value || "20:00", reason = document.getElementById("ruleReason").value.trim() || (allDay ? `${DAY_NAMES[dow]}요일 휴진` : "고정 마감"); if (!allDay && start >= end) { showAlert("종료 시간은 시작 시간 이후여야 합니다."); return; } state.settings.autoRules.push({ id: "r" + Date.now(), dow, partName, allDay, start, end, reason }); document.getElementById("ruleReason").value = ""; saveState(); renderSettingsAutoRules(); renderTimetable(); }
   function deleteAutoRule(id) { state.settings.autoRules = state.settings.autoRules.filter(r => r.id !== id); saveState(); renderSettingsAutoRules(); renderTimetable(); }
   function confirmResetSettingsOnly() { showConfirm("예약 데이터와 환자 정보는 그대로 두고, 병원 운영 설정만 기본값으로 복원할까요?", () => { state.settings = getDefaultSettings(); saveState(); applyThemeAndMeta(); renderSettingsTab(); renderAll(); showToast("운영 설정을 기본값으로 복원했습니다."); }, "운영 설정 복원"); }
-  function openClearBookingsModal() { showSafetyConfirm("모든 예약 내역, 수동 마감, 칸 색칠, 일일 공지를 삭제합니다.\n계속하려면 아래에 '초기화'를 입력하세요.", "초기화", () => { pushUndo("전체 예약 데이터 비우기", { syncAllBookings: true }); state.bookings = []; state.blocks = {}; state.slotColors = {}; state.notices = {}; saveState({ syncAllBookings: true }); renderAll(); showToast("전체 예약 데이터를 비웠습니다.", true); }, "전체 예약 비우기"); }
+  function openClearBookingsModal() { showSafetyConfirm("모든 예약 내역, 수동 마감, 칸 색칠, 일일 공지를 삭제합니다.\n계속하려면 아래에 '초기화'를 입력하세요.", "초기화", () => { pushUndo("전체 예약 데이터 비우기", { syncAllBookings: true, slotColorsChanged: true }); state.bookings = []; state.blocks = {}; state.slotColors = {}; state.notices = {}; saveState({ syncAllBookings: true, slotColorsChanged: true }); renderAll(); showToast("전체 예약 데이터를 비웠습니다.", true); }, "전체 예약 비우기"); }
 
   // ==================== EXPORT / BACKUP / RESTORE ====================
   function exportCSV(scope = "all") {
@@ -3641,7 +3706,7 @@
       try {
         const parsed = JSON.parse(ev.target.result);
         if (!parsed || !Array.isArray(parsed.bookings)) throw new Error("invalid");
-        state = normalizeState(parsed); saveState({ syncAllBookings: true }); applyThemeAndMeta(); renderAll();
+        state = normalizeState(parsed); saveState({ syncAllBookings: true, slotColorsChanged: true }); applyThemeAndMeta(); renderAll();
         if (document.getElementById("tab-settings").classList.contains("active")) renderSettingsTab();
         showAlert(`예약 ${state.bookings.length}건 및 운영 설정을 복원하고 서버에 동기화했습니다.`, "복원 완료");
       } catch (err) { showAlert("올바른 백업(JSON) 파일이 아닙니다.", "복원 오류"); }
@@ -3700,7 +3765,7 @@
 
   function forceUploadLocalToCloud() {
     if (!window.CloudSync || !window.CloudSync.isConnected()) { showAlert("먼저 서버에 연결되어야 합니다."); return; }
-    showConfirm(`현재 이 PC 화면의 설정과 예약 ${state.bookings.length}건으로 서버 전체를 덮어쓸까요?`, async () => {
+    showConfirm(`현재 이 PC 화면의 설정·색칠과 예약 ${state.bookings.length}건으로 서버 전체를 덮어쓸까요?`, async () => {
       try { await window.CloudSync.pushFullStateNow(state); showToast("현재 PC 데이터를 서버에 전체 업로드했습니다."); }
       catch (err) { showAlert("업로드 오류: " + (err.message || err), "오류"); }
     }, "서버 전체 덮어쓰기");
@@ -3713,8 +3778,13 @@
 
   function persistStateLocallyQuiet() {
     const ts = Date.now(); lastSavedTs = ts;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, _savedAt: ts })); } catch (e) {}
-    saveToIDB({ savedAt: ts, data: state });
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, _savedAt: ts, _slotColorsUpdatedAt: slotColorsUpdatedAt })); } catch (e) {}
+    saveToIDB({ savedAt: ts, slotColorsUpdatedAt, data: state });
+  }
+
+  function onSlotColorsPushAck(seq) {
+    if (seq > lastAckedSlotColorsSeq) lastAckedSlotColorsSeq = seq;
+    if (lastAckedSlotColorsSeq >= slotColorsSeq) slotColorsHasUnsyncedLocal = false;
   }
 
   function applyRemoteStateFromCloud(payload) {
@@ -3722,16 +3792,22 @@
     try {
       const settingsTab = document.getElementById("tab-settings");
       if (payload.type === "meta" && payload.data) {
+        // 빈칸 색칠(slotColors)은 별도 문서로 관리하므로 meta 스냅샷이 절대 덮어쓰지 않도록 유지
         state = normalizeState({
           settings: payload.data.settings || state.settings,
           blocks: payload.data.blocks || state.blocks,
-          slotColors: payload.data.slotColors || state.slotColors,
+          slotColors: state.slotColors,
           notices: payload.data.notices || state.notices,
           patients: payload.data.patients || state.patients,
           bookings: state.bookings
         });
         persistStateLocallyQuiet(); applyThemeAndMeta(); renderAll(); refreshOpenBookingModalSlots();
         if (settingsTab && settingsTab.classList.contains("active") && !settingsTab.contains(document.activeElement)) renderSettingsTab();
+      } else if (payload.type === "slotColors" && payload.data && typeof payload.data === "object") {
+        state.slotColors = deepClone(payload.data);
+        if (Number(payload.updatedAt) > slotColorsUpdatedAt) slotColorsUpdatedAt = Number(payload.updatedAt);
+        persistStateLocallyQuiet();
+        renderTimetable();
       } else if (payload.type === "bookings" && Array.isArray(payload.data)) {
         state.bookings = payload.data.map(b => ({ ...b, status: normalizeStatus(b.status), cardColor: b.cardColor || "" }));
         persistStateLocallyQuiet(); renderAll(); refreshOpenBookingModalSlots();
@@ -3742,6 +3818,9 @@
   }
 
   window.getAppStateForSync = () => state;
+  window.getSlotColorsMeta = () => ({ slotColors: state.slotColors || {}, updatedAt: slotColorsUpdatedAt, seq: slotColorsSeq, lastAckedSeq: lastAckedSlotColorsSeq, hasUnsynced: slotColorsHasUnsyncedLocal });
+  window.onSlotColorsPushAck = onSlotColorsPushAck;
+  window.isPaintingActive = () => isPaintingDrag;
   window.applyRemoteStateFromCloud = applyRemoteStateFromCloud;
   window.updateCloudSyncUI = updateCloudSyncUI;
 
@@ -3767,20 +3846,31 @@
 
       window.addEventListener("storage", (ev) => {
         if (ev.key === STORAGE_KEY && ev.newValue) {
-          try { const parsed = JSON.parse(ev.newValue); state = normalizeState(parsed); lastSavedTs = parsed._savedAt || Date.now(); applyThemeAndMeta(); renderAll(); updateAutosaveLabel(); } catch (err) {}
+          try {
+            const parsed = JSON.parse(ev.newValue);
+            const incomingScTs = Number(parsed._slotColorsUpdatedAt) || 0;
+            const keepLocalColors = (isPaintingDrag || slotColorsHasUnsyncedLocal || incomingScTs < slotColorsUpdatedAt);
+            const prevColors = state.slotColors;
+            state = normalizeState(parsed);
+            if (keepLocalColors) {
+              state.slotColors = prevColors;
+            } else {
+              slotColorsUpdatedAt = incomingScTs;
+            }
+            lastSavedTs = Number(parsed._savedAt) || Date.now();
+            applyThemeAndMeta(); renderAll(); updateAutosaveLabel();
+          } catch (err) {}
         }
       });
 
-      document.addEventListener("mouseup", () => {
-        if (!isPaintingDrag) return;
-        isPaintingDrag = false;
-        document.body.classList.remove("is-paint-painting");
-        if (paintStrokeChanged) {
-          paintStrokeChanged = false;
-          saveState({ skipMeta: false });
-          showToast(paintEraser ? "선택한 칸 색칠을 지웠습니다." : "선택한 칸을 색칠했습니다.", true);
-        }
+      document.addEventListener("pointermove", (ev) => {
+        if (!isPaintingDrag || !paintMode) return;
+        const el = document.elementFromPoint(ev.clientX, ev.clientY);
+        const cell = el ? el.closest(".slot-cell") : null;
+        if (cell) paintSlotCellElement(cell);
       });
+      window.addEventListener("pointerup", finishPaintStroke);
+      window.addEventListener("pointercancel", finishPaintStroke);
 
       window.addEventListener("pagehide", flushPendingInputs);
       window.addEventListener("beforeunload", flushPendingInputs);
@@ -3807,8 +3897,10 @@
 
   let fbApp = null, fbAuth = null, fbDb = null, currentUser = null;
   let activeAppId = "thebarun-d0e52", activeRoomId = "thebareun_shared_main";
-  let unsubMeta = null, unsubBookings = null, metaTimer = null;
+  let slotColorsDocId = "thebareun_shared_main__slot_colors";
+  let unsubMeta = null, unsubSlotColors = null, unsubBookings = null, metaTimer = null;
   let lastSyncTime = "", hasInitializedEmptyCloud = false, autoStartTriggered = false, lastErrorMsg = "";
+  let hasReceivedFirstSlotColors = false;
 
   function nowClockStr() { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`; }
   function emitStatus(status, errorMessage = "") {
@@ -3821,8 +3913,10 @@
   async function teardown() {
     if (metaTimer) { clearTimeout(metaTimer); metaTimer = null; }
     if (unsubMeta) { try { unsubMeta(); } catch (e) {} unsubMeta = null; }
+    if (unsubSlotColors) { try { unsubSlotColors(); } catch (e) {} unsubSlotColors = null; }
     if (unsubBookings) { try { unsubBookings(); } catch (e) {} unsubBookings = null; }
-    hasInitializedEmptyCloud = false; currentUser = null; fbDb = null; fbAuth = null;
+    hasInitializedEmptyCloud = false; hasReceivedFirstSlotColors = false;
+    currentUser = null; fbDb = null; fbAuth = null;
     if (fbApp) { try { await deleteApp(fbApp); } catch (e) {} fbApp = null; }
   }
 
@@ -3832,6 +3926,7 @@
     await teardown();
     activeAppId = cfg.projectId;
     activeRoomId = window.SHARED_ROOM_ID || "thebareun_shared_main";
+    slotColorsDocId = `${activeRoomId}__slot_colors`;
     emitStatus("connecting");
 
     try {
@@ -3843,14 +3938,33 @@
       if (!currentUser) throw new Error("익명 인증에 실패했습니다.");
 
       const metaDocRef = doc(fbDb, "artifacts", activeAppId, "public", "data", "clinic_state", activeRoomId);
+      const slotColorsDocRef = doc(fbDb, "artifacts", activeAppId, "public", "data", "clinic_state", slotColorsDocId);
       const bookingsColRef = collection(fbDb, "artifacts", activeAppId, "public", "data", "clinic_bookings");
-      let metaReceived = false, metaExists = false, bookingsReceived = false, remoteBookingCount = 0;
+
+      let metaReceived = false, metaExists = false, legacyMetaSlotColors = null;
+      let slotColorsDocReceived = false, slotColorsDocExists = false;
+      let bookingsReceived = false, remoteBookingCount = 0;
 
       const maybeSeedIfEmpty = async () => {
-        if (hasInitializedEmptyCloud || !metaReceived || !bookingsReceived) return;
+        if (hasInitializedEmptyCloud || !metaReceived || !slotColorsDocReceived || !bookingsReceived) return;
         hasInitializedEmptyCloud = true;
         if (!metaExists && remoteBookingCount === 0 && typeof window.getAppStateForSync === "function") {
           await pushFullStateNow(window.getAppStateForSync());
+          return;
+        }
+        const scMeta = typeof window.getSlotColorsMeta === "function" ? window.getSlotColorsMeta() : null;
+        if (!slotColorsDocExists) {
+          const localColors = (scMeta && scMeta.slotColors) ? scMeta.slotColors : {};
+          const mergedColors = { ...(legacyMetaSlotColors || {}), ...localColors };
+          if (Object.keys(mergedColors).length > 0) {
+            const nextTs = Math.max(Date.now(), (scMeta?.updatedAt || 0) + 1);
+            if (typeof window.applyRemoteStateFromCloud === "function") {
+              window.applyRemoteStateFromCloud({ type: "slotColors", data: mergedColors, updatedAt: nextTs });
+            }
+            await pushSlotColorsNow(mergedColors, nextTs, scMeta?.seq || 0);
+          }
+        } else if (scMeta && scMeta.hasUnsynced) {
+          await pushSlotColorsNow(scMeta.slotColors, scMeta.updatedAt, scMeta.seq);
         }
       };
 
@@ -3859,18 +3973,56 @@
         if (snap.exists()) {
           const d = snap.data();
           try {
+            if (!legacyMetaSlotColors && d.slotColorsJson) {
+              const oldSc = JSON.parse(d.slotColorsJson);
+              if (oldSc && typeof oldSc === "object" && Object.keys(oldSc).length > 0) legacyMetaSlotColors = oldSc;
+            }
             const parsed = {
               settings: d.settingsJson ? JSON.parse(d.settingsJson) : null,
               blocks: d.blocksJson ? JSON.parse(d.blocksJson) : null,
-              slotColors: d.slotColorsJson ? JSON.parse(d.slotColorsJson) : null,
               notices: d.noticesJson ? JSON.parse(d.noticesJson) : null,
               patients: d.patientsJson ? JSON.parse(d.patientsJson) : null
             };
-            if (!snap.metadata.hasPendingWrites && typeof window.applyRemoteStateFromCloud === "function") window.applyRemoteStateFromCloud({ type: "meta", data: parsed });
+            if (!snap.metadata.hasPendingWrites && typeof window.applyRemoteStateFromCloud === "function") {
+              window.applyRemoteStateFromCloud({ type: "meta", data: parsed });
+            }
           } catch (e) {}
         }
         lastSyncTime = nowClockStr(); emitStatus("connected"); maybeSeedIfEmpty();
       }, (err) => emitStatus("error", err.message || "실시간 설정 동기화 오류"));
+
+      unsubSlotColors = onSnapshot(slotColorsDocRef, (snap) => {
+        slotColorsDocReceived = true;
+        slotColorsDocExists = snap.exists();
+        if (snap.exists() && !snap.metadata.hasPendingWrites) {
+          const d = snap.data() || {};
+          const remoteUpdatedAt = Number(d.updatedAt) || 0;
+          const remoteSeq = Number(d.clientSeq) || 0;
+          const remoteUid = d.updatedBy || "";
+          try {
+            const parsedColors = d.slotColorsJson ? JSON.parse(d.slotColorsJson) : {};
+            const metaInfo = typeof window.getSlotColorsMeta === "function"
+              ? window.getSlotColorsMeta()
+              : { updatedAt: 0, seq: 0, lastAckedSeq: 0, hasUnsynced: false };
+            const isSelfEcho = !!(currentUser && remoteUid === currentUser.uid);
+            const isStaleSelf = isSelfEcho && remoteSeq <= metaInfo.seq;
+            const hasPendingLocal = metaInfo.hasUnsynced || metaInfo.seq > metaInfo.lastAckedSeq;
+            const isOlderInitial = !hasReceivedFirstSlotColors && remoteUpdatedAt < metaInfo.updatedAt;
+            hasReceivedFirstSlotColors = true;
+
+            if (!isStaleSelf && !hasPendingLocal && !isOlderInitial) {
+              if (typeof window.isPaintingActive === "function" && window.isPaintingActive()) {
+                window._deferredRemoteSlotColorsRef?.(parsedColors, remoteUpdatedAt);
+              } else if (typeof window.applyRemoteStateFromCloud === "function") {
+                window.applyRemoteStateFromCloud({ type: "slotColors", data: parsedColors, updatedAt: remoteUpdatedAt });
+              }
+            }
+          } catch (e) {}
+        } else if (!snap.exists()) {
+          hasReceivedFirstSlotColors = true;
+        }
+        lastSyncTime = nowClockStr(); emitStatus("connected"); maybeSeedIfEmpty();
+      }, (err) => emitStatus("error", err.message || "칸 색칠 실시간 구독 오류"));
 
       unsubBookings = onSnapshot(bookingsColRef, (snap) => {
         bookingsReceived = true;
@@ -3901,7 +4053,6 @@
         roomId: activeRoomId,
         settingsJson: JSON.stringify(appState.settings || {}),
         blocksJson: JSON.stringify(appState.blocks || {}),
-        slotColorsJson: JSON.stringify(appState.slotColors || {}),
         noticesJson: JSON.stringify(appState.notices || {}),
         patientsJson: JSON.stringify(appState.patients || {}),
         updatedAt: Date.now(),
@@ -3915,6 +4066,23 @@
     if (!currentUser || !fbDb) return;
     if (metaTimer) clearTimeout(metaTimer);
     metaTimer = setTimeout(() => pushMetaNow(appState), 300);
+  }
+
+  async function pushSlotColorsNow(slotColors, updatedAt, clientSeq) {
+    if (!currentUser || !fbDb) return;
+    const seq = Number(clientSeq) || 0;
+    const ts = Number(updatedAt) || Date.now();
+    try {
+      await setDoc(doc(fbDb, "artifacts", activeAppId, "public", "data", "clinic_state", slotColorsDocId), {
+        roomId: activeRoomId,
+        slotColorsJson: JSON.stringify(slotColors || {}),
+        updatedAt: ts,
+        clientSeq: seq,
+        updatedBy: currentUser.uid
+      });
+      if (typeof window.onSlotColorsPushAck === "function") window.onSlotColorsPushAck(seq);
+      lastSyncTime = nowClockStr(); emitStatus("connected");
+    } catch (err) { emitStatus("error", err.message || "칸 색칠 저장 오류"); }
   }
 
   async function upsertBooking(booking) {
@@ -3956,7 +4124,11 @@
 
   async function pushFullStateNow(appState) {
     if (!currentUser || !fbDb) return;
+    const scMeta = typeof window.getSlotColorsMeta === "function"
+      ? window.getSlotColorsMeta()
+      : { slotColors: appState.slotColors || {}, updatedAt: Date.now(), seq: 0 };
     await pushMetaNow(appState);
+    await pushSlotColorsNow(scMeta.slotColors || appState.slotColors || {}, Math.max(Date.now(), scMeta.updatedAt || 0), scMeta.seq || 0);
     await syncAllBookings(appState.bookings || []);
   }
 
@@ -3966,10 +4138,14 @@
     connectDefault().catch(() => {});
   }
 
+  window._deferredRemoteSlotColorsRef = (data, updatedAt) => {
+    window.__pendingScFromCloud = { data, updatedAt };
+  };
+
   window.CloudSync = {
     isConnected: () => !!currentUser && !!fbDb,
     getStatus: () => ({ status: (currentUser && fbDb) ? "connected" : (lastErrorMsg ? "error" : "connecting"), roomId: activeRoomId, lastSyncTime, errorMessage: lastErrorMsg }),
-    autoStart, connectDefault, scheduleMetaSync, upsertBooking, deleteBooking, syncAllBookings, pushFullStateNow
+    autoStart, connectDefault, scheduleMetaSync, pushSlotColorsNow, upsertBooking, deleteBooking, syncAllBookings, pushFullStateNow
   };
 
   if (document.readyState !== "loading") autoStart();
