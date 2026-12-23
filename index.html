@@ -313,11 +313,11 @@
       border: 1px solid rgba(0,0,0,0.2);
     }
 
-    /* Timetable Grid */
+    /* Timetable Grid + Compact Right Cancel Column */
     .sheet-layout {
       display: grid;
-      grid-template-columns: 1fr 270px;
-      gap: 12px;
+      grid-template-columns: 1fr 205px;
+      gap: 10px;
       align-items: start;
     }
     .sheet-layout.no-cancel { grid-template-columns: 1fr; }
@@ -469,8 +469,6 @@
     .booking-card.dragging { opacity: 0.35; border-style: dashed; }
     .booking-card.is-first { background: var(--yellow-bg); border-color: var(--yellow-border); border-left-color: #ca8a04; }
     .booking-card.status-완료 { background: var(--pink-bg); border-color: var(--pink-border); border-left-color: #be123c; }
-    .booking-card.status-노쇼 { background: var(--red-soft); border-color: #f87171; border-left-color: #b91c1c; color: var(--red); }
-    .booking-card.status-취소 { background: #f1f5f9; border-color: #cbd5e1; border-left-color: #94a3b8; color: #94a3b8; text-decoration: line-through; }
     .booking-card.search-hit { outline: 2px solid #dc2626; z-index: 14; }
 
     .chip-top {
@@ -634,7 +632,7 @@
       box-shadow: 0 14px 34px rgba(220, 38, 38, 0.45) !important;
     }
 
-    /* Cancel Panel */
+    /* Compact Right Cancel Panel */
     .cancel-panel {
       background: #fff;
       border: 1px solid #94a3b8;
@@ -647,24 +645,26 @@
     .cancel-header {
       background: #f8fafc;
       border-bottom: 2px solid #94a3b8;
-      padding: 9px 12px;
+      padding: 7px 10px;
+      font-size: 12px;
       font-weight: 800;
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
-    .cancel-list { padding: 8px; overflow-y: auto; flex: 1; }
+    .cancel-list { padding: 6px; overflow-y: auto; flex: 1; }
     .cancel-item {
       border: 1px solid #e2e8f0;
       border-left: 3px solid #94a3b8;
-      border-radius: 6px;
-      padding: 7px 8px;
-      margin-bottom: 6px;
+      border-radius: 5px;
+      padding: 5px 7px;
+      margin-bottom: 5px;
       background: #f8fafc;
-      font-size: 11px;
+      font-size: 10.5px;
+      line-height: 1.3;
       cursor: pointer;
     }
-    .cancel-item.is-noshow { border-left-color: var(--red); background: #fff5f5; }
+    .cancel-item:hover { background: #eff6ff; border-color: #93c5fd; }
 
     /* Toast */
     .toast {
@@ -1066,10 +1066,6 @@
         </div>
         <div class="toolbar-group">
           <input type="text" id="gridSearch" placeholder="환자명·차트번호·담당자 검색" oninput="renderTimetable()" style="width:205px;" />
-          <label style="font-size:12px; font-weight:700; display:flex; align-items:center; gap:4px; cursor:pointer;">
-            <input type="checkbox" id="showCancelledInGrid" checked onchange="renderTimetable()" />
-            취소건 취소선 표시
-          </label>
           <button class="btn-soft" onclick="openTab1SettingsModal()">⚙️ 이 탭 설정</button>
         </div>
       </div>
@@ -1103,7 +1099,6 @@
         <span><i class="legend-dot" style="background:#eff6ff; border-color:#60a5fa;"></i>예약</span>
         <span><i class="legend-dot" style="background:#fef08a; border-color:#eab308;"></i>첫치료</span>
         <span><i class="legend-dot" style="background:#f8d7da; border-color:#e5a3ab;"></i>완료</span>
-        <span><i class="legend-dot" style="background:#fef2f2; border-color:#f87171;"></i>노쇼</span>
         <span><i class="legend-dot" style="background:#cbd5e1;"></i>휴진/마감</span>
         <span class="print-hide" style="color:var(--primary); font-weight:700;">💡 드래그=이동 · Ctrl+드래그=복사 추가 · 🗑️휴지통 드래그=즉시 삭제 · Ctrl+Z=되돌리기</span>
       </div>
@@ -1120,7 +1115,7 @@
 
       <aside class="cancel-panel" id="cancelPanel">
         <div class="cancel-header">
-          <span>취소자 · 노쇼 현황</span>
+          <span>취소자 현황</span>
           <span id="cancelCountBadge" style="font-size:11px; color:var(--red);">0건</span>
         </div>
         <div class="cancel-list" id="cancelListBody"></div>
@@ -1371,8 +1366,7 @@
       <div class="quick-status-bar">
         <button type="button" class="btn-xs" onclick="instantStatus('예약')">예약</button>
         <button type="button" class="btn-xs" style="background:#f8d7da;" onclick="instantStatus('완료')">✓ 완료(분홍)</button>
-        <button type="button" class="btn-xs btn-danger" onclick="instantStatus('노쇼')">노쇼</button>
-        <button type="button" class="btn-xs" onclick="instantStatus('취소')">취소(취소자현황)</button>
+        <button type="button" class="btn-xs btn-danger" onclick="instantStatus('취소')">취소(우측 이동)</button>
       </div>
     </div>
 
@@ -1419,7 +1413,6 @@
           <select id="fStatus" onchange="bookingStatusTouched = true">
             <option value="예약">예약</option>
             <option value="완료">완료</option>
-            <option value="노쇼">노쇼</option>
             <option value="취소">취소</option>
           </select>
         </div>
@@ -1453,11 +1446,15 @@
       <button class="btn-xs" onclick="closeModal('bulkBlockModal')">닫기</button>
     </div>
 
-    <div style="font-size:11px; font-weight:800; color:var(--muted); margin-bottom:6px;">원클릭 마감 프리셋 (1번 탭 설정에서 편집 가능)</div>
+    <div style="font-size:11px; font-weight:800; color:var(--muted); margin-bottom:6px;">원클릭 마감 프리셋 (선택한 대상 날짜에 즉시 적용)</div>
     <div class="preset-grid" id="bulkPresetGrid"></div>
 
     <div class="form-grid">
-      <div class="form-field full">
+      <div class="form-field">
+        <label>대상 날짜 *</label>
+        <input type="date" id="bDate" onchange="syncBulkBlockTimeOptions()" style="font-weight:800;" />
+      </div>
+      <div class="form-field">
         <label>대상 부서 / 치료</label>
         <select id="bPart"></select>
       </div>
@@ -1477,7 +1474,7 @@
 
     <div class="modal-footer">
       <button type="button" style="margin-right:auto;" onclick="resetDayBlocksToDefault()">요일 기본규칙 복원</button>
-      <button type="button" class="btn-danger" onclick="clearAllDayBlocks()">선택일 전체 열기</button>
+      <button type="button" class="btn-danger" onclick="clearAllDayBlocks()">해당일 전체 열기</button>
       <button type="button" onclick="applyBulkBlock(false)">구간 해제</button>
       <button type="button" class="btn-primary" onclick="applyBulkBlock(true)">구간 마감</button>
     </div>
@@ -1569,7 +1566,7 @@
         <label class="check-item"><input type="checkbox" id="t1ShowStaff" /> 담당자 표시</label>
         <label class="check-item"><input type="checkbox" id="t1ShowNote" /> 메모 표시</label>
         <label class="check-item"><input type="checkbox" id="t1ShowTags" /> 첫치료/당일 태그 표시</label>
-        <label class="check-item"><input type="checkbox" id="t1ShowCancelPanel" /> 취소자·노쇼 사이드 패널</label>
+        <label class="check-item"><input type="checkbox" id="t1ShowCancelPanel" /> 우측 취소자 현황 패널</label>
         <label class="check-item"><input type="checkbox" id="t1ShowNoticeBar" /> 금일 공지 바 표시</label>
         <label class="check-item"><input type="checkbox" id="t1ShowNowLine" /> 현재 시각 빨간선 표시</label>
       </div>
@@ -1698,7 +1695,7 @@
             <option value="active">유효예약 (예약+완료)</option>
             <option value="done_vs_active">완료 / 유효예약 병기</option>
             <option value="booked">예약 대기만</option>
-            <option value="cancel_noshow">취소 · 노쇼</option>
+            <option value="cancel_noshow">취소</option>
             <option value="first">첫치료만</option>
             <option value="sameday">당일예약만</option>
           </select>
@@ -1806,7 +1803,7 @@
             <option value="done_vs_active">완료 / 유효예약</option>
             <option value="done">완료 건수</option>
             <option value="active">유효예약 건수</option>
-            <option value="cancel_noshow">취소·노쇼 건수</option>
+            <option value="cancel_noshow">취소 건수</option>
             <option value="first">첫치료 건수</option>
             <option value="sameday">당일예약 건수</option>
             <option value="revisit_rate">전체 재진률 (%)</option>
@@ -1957,7 +1954,7 @@
   const LAST_DATE_KEY = "thebareun_last_date";
   const IDB_NAME = "thebareun_ortho_db";
   const IDB_STORE = "app_state";
-  const VALID_STATUSES = ["예약", "완료", "노쇼", "취소"];
+  const VALID_STATUSES = ["예약", "완료", "취소"];
   const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
   const MAX_UNDO = 20;
 
@@ -1972,6 +1969,11 @@
   const SHARED_ROOM_ID = "thebareun_shared_main";
   window.BUILTIN_FIREBASE_CONFIG = BUILTIN_FIREBASE_CONFIG;
   window.SHARED_ROOM_ID = SHARED_ROOM_ID;
+
+  function normalizeStatus(st) {
+    if (st === "노쇼") return "취소";
+    return VALID_STATUSES.includes(st) ? st : "예약";
+  }
 
   function getDefaultTab2Kpis() {
     return [
@@ -2183,7 +2185,7 @@
       tab2: { revisitThreshold: (rs.tab2 && rs.tab2.revisitThreshold) || def.tab2.revisitThreshold, kpis: (rs.tab2 && Array.isArray(rs.tab2.kpis)) ? rs.tab2.kpis : def.tab2.kpis, widgets: (rs.tab2 && Array.isArray(rs.tab2.widgets)) ? rs.tab2.widgets : def.tab2.widgets },
       tab3: { ...def.tab3, ...(rs.tab3 || {}), selectedColumns: (rs.tab3 && Array.isArray(rs.tab3.selectedColumns)) ? rs.tab3.selectedColumns : [] }
     };
-    const bookings = Array.isArray(raw.bookings) ? raw.bookings.map(b => ({ ...b, status: VALID_STATUSES.includes(b.status) ? b.status : "예약" })) : [];
+    const bookings = Array.isArray(raw.bookings) ? raw.bookings.map(b => ({ ...b, status: normalizeStatus(b.status) })) : [];
     return { settings: mergedSettings, bookings, blocks: (raw.blocks && typeof raw.blocks === "object") ? raw.blocks : {}, notices: (raw.notices && typeof raw.notices === "object") ? raw.notices : {}, patients: (raw.patients && typeof raw.patients === "object") ? raw.patients : {} };
   }
 
@@ -2582,9 +2584,9 @@
     if (sched.closed || !sched.sections.length) container.innerHTML = `<div class="closed-day-banner">${esc(sched.label)} — 운영시간은 4번 탭에서 변경할 수 있습니다.</div>`;
     else if (!depts.length) container.innerHTML = `<div class="closed-day-banner">표시할 부서가 없습니다. 1번 탭 설정에서 부서를 선택해주세요.</div>`;
     else {
-      const showCancelled = document.getElementById("showCancelledInGrid").checked;
       const search = document.getElementById("gridSearch").value.trim().toLowerCase();
-      const dayBookings = state.bookings.filter(b => b.date === date && (showCancelled || b.status !== "취소"));
+      // 취소된 예약은 타임테이블에서 제외하고 우측 취소자 현황 패널에만 표시
+      const dayBookings = state.bookings.filter(b => b.date === date && b.status !== "취소");
       const isToday = date === getLocalDateStr(0), now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
       const nowText = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 
@@ -2616,7 +2618,7 @@
           colsHtml += `<div class="booking-overlay">`;
           layoutColumnBookings(colItems).forEach(item => {
             const b = item.booking, widthPct = 100 / item.totalLanes, leftPct = item.lane * widthPct;
-            const firstCls = (b.isFirst && b.status !== "완료" && b.status !== "취소") ? "is-first" : "";
+            const firstCls = (b.isFirst && b.status !== "완료") ? "is-first" : "";
             const matchSearch = search && ((b.name || "").toLowerCase().includes(search) || (b.chartNo || "").toLowerCase().includes(search) || (b.staff || "").toLowerCase().includes(search) || (b.subItem || "").toLowerCase().includes(search));
             const titleTxt = `${t1.showChartNo !== false ? b.chartNo + " " : ""}${b.name}`;
             const showSub = t1.showSubItem !== false && b.subItem && b.subItem !== "일반진료";
@@ -2634,9 +2636,10 @@
 
     const dayValid = state.bookings.filter(b => b.date === date && b.status !== "취소");
     document.getElementById("miniDayCounts").textContent = "금일 유효예약: " + depts.map(d => `${d.name} ${dayValid.filter(b => b.part === d.name).length}`).join(" · ");
-    const cancelled = state.bookings.filter(b => b.date === date && (b.status === "취소" || b.status === "노쇼")).sort((a, b) => a.time.localeCompare(b.time));
+
+    const cancelled = state.bookings.filter(b => b.date === date && b.status === "취소").sort((a, b) => a.time.localeCompare(b.time));
     document.getElementById("cancelCountBadge").textContent = `${cancelled.length}건`;
-    document.getElementById("cancelListBody").innerHTML = cancelled.length ? cancelled.map(b => `<div class="cancel-item ${b.status === "노쇼" ? "is-noshow" : ""}" onclick="openBookingModal('${escJsAttr(b.id)}')"><div style="display:flex; justify-content:space-between; font-weight:800; margin-bottom:2px;"><span>${esc(b.time)} · ${esc(b.part)} ${b.subItem ? `(${esc(b.subItem)})` : ""}</span><span style="color:${b.status === "노쇼" ? "var(--red)" : "var(--muted)"};">${esc(b.status)}</span></div><div>${esc(b.chartNo)} <strong>${esc(b.name)}</strong> ${b.staff ? `· ${esc(b.staff)}` : ""}</div>${b.note ? `<div style="color:var(--muted);">${esc(b.note)}</div>` : ""}</div>`).join("") : `<div class="empty-state">금일 취소·노쇼 환자가 없습니다.</div>`;
+    document.getElementById("cancelListBody").innerHTML = cancelled.length ? cancelled.map(b => `<div class="cancel-item" onclick="openBookingModal('${escJsAttr(b.id)}')"><div style="display:flex; justify-content:space-between; font-weight:800; margin-bottom:2px;"><span>${esc(b.time)} · ${esc(b.part)}</span><span style="color:var(--muted);">취소</span></div><div>${esc(b.chartNo)} <strong>${esc(b.name)}</strong>${b.subItem ? ` (${esc(b.subItem)})` : ""}</div>${b.note ? `<div style="color:var(--muted);">${esc(b.note)}</div>` : ""}</div>`).join("") : `<div class="empty-state" style="padding:14px 6px;">금일 취소자 없음</div>`;
   }
 
   // ==================== TAB 2: DASHBOARD ====================
@@ -2659,12 +2662,12 @@
     return { start: "0000-01-01", end: "9999-12-31", label: "전체 누적" };
   }
 
-  function getStatusLabel(m) { return ({ done: "완료", active: "유효예약", done_vs_active: "완료/유효", booked: "예약대기", cancel_noshow: "취소·노쇼", first: "첫치료", sameday: "당일예약" })[m] || "완료"; }
+  function getStatusLabel(m) { return ({ done: "완료", active: "유효예약", done_vs_active: "완료/유효", booked: "예약대기", cancel_noshow: "취소", first: "첫치료", sameday: "당일예약" })[m] || "완료"; }
   function matchBookingStatus(b, m) {
     if (m === "done") return b.status === "완료";
     if (m === "active") return b.status === "예약" || b.status === "완료";
     if (m === "booked") return b.status === "예약";
-    if (m === "cancel_noshow") return b.status === "취소" || b.status === "노쇼";
+    if (m === "cancel_noshow") return b.status === "취소";
     if (m === "first") return !!b.isFirst && b.status !== "취소";
     if (m === "sameday") return !!b.isSameDay && b.status !== "취소";
     return b.status === "완료";
@@ -2685,7 +2688,7 @@
     document.getElementById("dashTopKpis").innerHTML = (state.settings.tab2.kpis || []).filter(k => k.visible !== false).map(k => {
       const scoped = filterByScope(periodBookings, k.parts, k.subItems, k.staff), scopedAll = filterByScope(allBookings, k.parts, k.subItems, k.staff);
       let val = "0건", sub = "";
-      if (k.metric === "done_vs_active") { val = `${scoped.filter(b => b.status === "완료").length} / ${scoped.filter(b => b.status === "예약" || b.status === "완료").length}건`; sub = `취소·노쇼 ${scoped.filter(b => b.status === "취소" || b.status === "노쇼").length}건`; }
+      if (k.metric === "done_vs_active") { val = `${scoped.filter(b => b.status === "완료").length} / ${scoped.filter(b => b.status === "예약" || b.status === "완료").length}건`; sub = `취소 ${scoped.filter(b => b.status === "취소").length}건`; }
       else if (k.metric === "revisit_rate") { val = `${revisitRate}%`; sub = `${revThreshold}회↑ ${revisited.length}명 / 완료 ${visited.length}명`; }
       else if (k.metric === "churn_count") { val = `${churnCount}명`; sub = `${state.settings.tab3.churnDays || 10}일 경과 미예약`; }
       else { val = `${scoped.filter(b => matchBookingStatus(b, k.metric)).length}건`; sub = `전체 누적 ${scopedAll.filter(b => matchBookingStatus(b, k.metric)).length}건`; }
@@ -2864,7 +2867,7 @@
     if (sched.closed || !sched.allSlots.length) { sel.innerHTML = `<option value="">휴무일 (예약 불가)</option>`; updateBookingSlotHint(); return; }
     sel.innerHTML = sched.allSlots.map(t => {
       const blk = getEffectiveBlock(date, part, t), otherOverlaps = getOverlappingBookings(date, part, t, span, editId);
-      const isOrigSlot = !!(orig && orig.date === date && orig.part === part && orig.time === t);
+      const isOrigSlot = !!(orig && orig.date === date && orig.part === part && orig.time === t && orig.status !== "취소");
       let tag = " [빈시간]";
       if (blk) tag = ` [마감: ${blk.reason}]`;
       else if (otherOverlaps.length) tag = ` [예약됨: ${otherOverlaps.map(x => x.name).join(",")}]`;
@@ -2914,7 +2917,7 @@
       syncSubItems(b.subItem); syncTimeOptions(b.time);
       document.getElementById("fChartNo").value = b.chartNo || ""; document.getElementById("fName").value = b.name || ""; document.getElementById("fPhone").value = b.phone || "";
       document.getElementById("fStaff").value = b.staff || ""; document.getElementById("fNote").value = b.note || "";
-      document.getElementById("fStatus").value = VALID_STATUSES.includes(b.status) ? b.status : "예약";
+      document.getElementById("fStatus").value = normalizeStatus(b.status);
       document.getElementById("fIsFirst").checked = !!b.isFirst; document.getElementById("fIsSameDay").checked = !!b.isSameDay;
       quickSec.style.display = "block"; delBtn.style.display = "inline-block"; addBtn.style.display = "inline-block"; saveBtn.textContent = "변경 (기존 이동)";
     } else {
@@ -2928,10 +2931,7 @@
     }
     document.getElementById("bookingModal").classList.add("open");
     if (!editId) {
-      setTimeout(() => {
-        const chartEl = document.getElementById("fChartNo");
-        if (chartEl) chartEl.focus();
-      }, 30);
+      setTimeout(() => { const chartEl = document.getElementById("fChartNo"); if (chartEl) chartEl.focus(); }, 30);
     }
   }
 
@@ -2940,7 +2940,7 @@
     if (b.status === newStatus) { closeModal("bookingModal"); return; }
     pushUndo(`${b.name} 상태 변경(${newStatus})`, { skipMeta: true, booking: deepClone(b) });
     b.status = newStatus; saveState({ skipMeta: true, booking: b }); closeModal("bookingModal"); renderAll();
-    showToast(`${b.name}님 예약 상태를 '${newStatus}'(으)로 변경했습니다.`, true);
+    showToast(newStatus === "취소" ? `${b.name}님 예약이 취소되어 우측 취소자 현황으로 이동했습니다.` : `${b.name}님 예약 상태를 '${newStatus}'(으)로 변경했습니다.`, true);
   }
 
   function commitBookingSave(rec, targetEditId, actionMode) {
@@ -2964,7 +2964,7 @@
     const form = document.getElementById("bookingForm"); if (!form.reportValidity()) return;
     const editId = document.getElementById("editId").value, isEdit = (action === "edit" && !!editId), isAddFrom = (action === "add" && !!editId);
     const date = document.getElementById("fDate").value, part = document.getElementById("fPart").value, subItem = document.getElementById("fSubItem").value, time = document.getElementById("fTime").value;
-    let status = document.getElementById("fStatus").value, isFirst = document.getElementById("fIsFirst").checked;
+    let status = normalizeStatus(document.getElementById("fStatus").value), isFirst = document.getElementById("fIsFirst").checked;
     if (!time) { showAlert("휴무일이거나 예약 가능한 시간이 없습니다."); return; }
     if (isAddFrom) { if (!bookingStatusTouched && status !== "예약") status = "예약"; if (!bookingFirstTouched) isFirst = false; }
     const rec = { id: isEdit ? editId : ("B" + Date.now() + "_" + Math.floor(Math.random() * 1000)), date, part, subItem, time, chartNo: document.getElementById("fChartNo").value.trim(), name: document.getElementById("fName").value.trim(), phone: document.getElementById("fPhone").value.trim(), staff: document.getElementById("fStaff").value, note: document.getElementById("fNote").value.trim(), status, isFirst, isSameDay: document.getElementById("fIsSameDay").checked };
@@ -2992,38 +2992,87 @@
     }, "예약 삭제");
   }
 
-  // ==================== BULK BLOCK & TAB SETTINGS ====================
-  function openBulkBlockModal() {
-    const sched = getDaySchedule(getSelectedDate()); if (sched.closed || !sched.allSlots.length) { showAlert("선택한 날짜는 휴무일입니다."); return; }
-    populatePartSelect("bPart", true);
+  // ==================== BULK BLOCK (WITH DATE PICKER) ====================
+  function syncBulkBlockTimeOptions() {
+    const date = document.getElementById("bDate").value || getSelectedDate();
+    const sched = getDaySchedule(date);
+    const startSel = document.getElementById("bStart"), endSel = document.getElementById("bEnd");
+    if (sched.closed || !sched.allSlots.length) {
+      startSel.innerHTML = `<option value="">휴무일</option>`;
+      endSel.innerHTML = `<option value="">휴무일</option>`;
+      return;
+    }
     const opts = sched.allSlots.map(t => `<option value="${t}">${t}</option>`).join("");
-    document.getElementById("bStart").innerHTML = opts; document.getElementById("bEnd").innerHTML = opts;
-    document.getElementById("bStart").value = sched.allSlots.includes("14:00") ? "14:00" : sched.allSlots[0];
-    document.getElementById("bEnd").value = sched.allSlots[sched.allSlots.length - 1];
+    startSel.innerHTML = opts; endSel.innerHTML = opts;
+    startSel.value = sched.allSlots.includes("14:00") ? "14:00" : sched.allSlots[0];
+    endSel.value = sched.allSlots[sched.allSlots.length - 1];
+  }
+
+  function openBulkBlockModal() {
+    document.getElementById("bDate").value = getSelectedDate();
+    populatePartSelect("bPart", true);
+    syncBulkBlockTimeOptions();
     const presets = state.settings.tab1.bulkPresets || [];
-    document.getElementById("bulkPresetGrid").innerHTML = presets.length ? presets.map(p => `<button type="button" class="btn-xs" onclick="applyBulkPreset('${escJsAttr(p.id)}')">${esc(p.label)}</button>`).join("") : `<span style="font-size:11px; color:var(--muted);">등록된 프리셋이 없습니다.</span>`;
+    document.getElementById("bulkPresetGrid").innerHTML = presets.length
+      ? presets.map(p => `<button type="button" class="btn-xs" onclick="applyBulkPreset('${escJsAttr(p.id)}')">${esc(p.label)}</button>`).join("")
+      : `<span style="font-size:11px; color:var(--muted);">등록된 프리셋이 없습니다.</span>`;
     document.getElementById("bulkBlockModal").classList.add("open");
   }
 
   function resolveTargetParts(val) { if (val === "ALL") return getAllDepartments().map(d => d.name); if (val === "CLINIC_ALL") return getAllDepartments().filter(d => d.category === "진료").map(d => d.name); if (val === "THERAPY_ALL") return getAllDepartments().filter(d => d.category === "치료").map(d => d.name); return [val]; }
+
   function applyBulkBlock(isBlock) {
-    const date = getSelectedDate(), sched = getDaySchedule(date), startT = document.getElementById("bStart").value, endT = document.getElementById("bEnd").value, reason = document.getElementById("bReason").value.trim() || "마감";
-    if (startT > endT) { showAlert("종료 시간은 시작 시간 이후여야 합니다."); return; }
-    pushUndo(isBlock ? "구간 일괄 마감" : "구간 마감 해제", { skipMeta: false });
+    const date = document.getElementById("bDate").value || getSelectedDate();
+    const sched = getDaySchedule(date);
+    if (sched.closed || !sched.allSlots.length) { showAlert(`${date} 날짜는 휴무일입니다.`); return; }
+    const startT = document.getElementById("bStart").value, endT = document.getElementById("bEnd").value, reason = document.getElementById("bReason").value.trim() || "마감";
+    if (!startT || !endT || startT > endT) { showAlert("종료 시간은 시작 시간 이후여야 합니다."); return; }
+    pushUndo(`${date} ${isBlock ? "구간 마감" : "구간 마감 해제"}`, { skipMeta: false });
     resolveTargetParts(document.getElementById("bPart").value).forEach(part => sched.allSlots.forEach(t => { if (t >= startT && t <= endT) setSlotBlock(date, part, t, isBlock, reason); }));
-    saveState(); closeModal("bulkBlockModal"); renderTimetable();
-    showToast(isBlock ? "선택 구간을 마감했습니다." : "선택 구간 마감을 해제했습니다.", true);
+    saveState();
+    document.getElementById("selectedDate").value = date;
+    persistSelectedDate(date);
+    closeModal("bulkBlockModal");
+    renderAll();
+    showToast(`${date} 선택 구간을 ${isBlock ? "마감" : "해제"}했습니다.`, true);
   }
+
   function applyBulkPreset(presetId) {
     const p = (state.settings.tab1.bulkPresets || []).find(x => x.id === presetId); if (!p) return;
-    const sched = getDaySchedule(getSelectedDate()), startT = sched.allSlots.includes(p.start) ? p.start : sched.allSlots.find(t => t >= p.start), endT = sched.allSlots.includes(p.end) ? p.end : sched.allSlots[sched.allSlots.length - 1];
+    const date = document.getElementById("bDate").value || getSelectedDate();
+    const sched = getDaySchedule(date);
+    if (sched.closed || !sched.allSlots.length) { showAlert(`${date} 날짜는 휴무일입니다.`); return; }
+    const startT = sched.allSlots.includes(p.start) ? p.start : sched.allSlots.find(t => t >= p.start);
+    const endT = sched.allSlots.includes(p.end) ? p.end : sched.allSlots[sched.allSlots.length - 1];
     if (!startT || startT > endT) { showAlert("선택한 날짜의 진료시간에 해당 프리셋 시간대가 없습니다."); return; }
     document.getElementById("bPart").value = p.target; document.getElementById("bStart").value = startT; document.getElementById("bEnd").value = endT; document.getElementById("bReason").value = p.reason || p.label;
     applyBulkBlock(true);
   }
-  function resetDayBlocksToDefault() { const d = getSelectedDate(); showConfirm(`${d} 날짜의 수동 마감/해제 내역을 지우고 요일 기본 규칙으로 되돌릴까요?`, () => { pushUndo(`${d} 마감 기본규칙 복원`, { skipMeta: false }); Object.keys(state.blocks).forEach(k => { if (k.startsWith(d + "|")) delete state.blocks[k]; }); saveState(); closeModal("bulkBlockModal"); renderTimetable(); showToast("요일 기본 규칙으로 복원했습니다.", true); }, "기본 규칙 복원"); }
-  function clearAllDayBlocks() { const d = getSelectedDate(), s = getDaySchedule(d); showConfirm(`${d} 날짜의 모든 시간대를 예약 가능 상태로 열까요?`, () => { pushUndo(`${d} 전체 시간 열기`, { skipMeta: false }); getAllDepartments().forEach(dp => s.allSlots.forEach(t => setSlotBlock(d, dp.name, t, false))); saveState(); closeModal("bulkBlockModal"); renderTimetable(); showToast("선택일 전체 시간대를 열었습니다.", true); }, "전체 시간 열기"); }
 
+  function resetDayBlocksToDefault() {
+    const d = document.getElementById("bDate").value || getSelectedDate();
+    showConfirm(`${d} 날짜의 수동 마감/해제 내역을 지우고 요일 기본 규칙으로 되돌릴까요?`, () => {
+      pushUndo(`${d} 마감 기본규칙 복원`, { skipMeta: false });
+      Object.keys(state.blocks).forEach(k => { if (k.startsWith(d + "|")) delete state.blocks[k]; });
+      saveState(); document.getElementById("selectedDate").value = d; persistSelectedDate(d);
+      closeModal("bulkBlockModal"); renderAll();
+      showToast(`${d} 요일 기본 규칙으로 복원했습니다.`, true);
+    }, "기본 규칙 복원");
+  }
+
+  function clearAllDayBlocks() {
+    const d = document.getElementById("bDate").value || getSelectedDate(), s = getDaySchedule(d);
+    if (s.closed || !s.allSlots.length) { showAlert(`${d} 날짜는 휴무일입니다.`); return; }
+    showConfirm(`${d} 날짜의 모든 시간대를 예약 가능 상태로 열까요?`, () => {
+      pushUndo(`${d} 전체 시간 열기`, { skipMeta: false });
+      getAllDepartments().forEach(dp => s.allSlots.forEach(t => setSlotBlock(d, dp.name, t, false)));
+      saveState(); document.getElementById("selectedDate").value = d; persistSelectedDate(d);
+      closeModal("bulkBlockModal"); renderAll();
+      showToast(`${d} 전체 시간대를 열었습니다.`, true);
+    }, "전체 시간 열기");
+  }
+
+  // ==================== TAB 1, 2, 3 SETTINGS ====================
   function openTab1SettingsModal() {
     const t1 = state.settings.tab1, nl = t1.noticeLabels || ["금일 OFF/휴무", "야간 근무", "전 부서 공지"];
     document.getElementById("t1TabName").value = state.settings.tabNames.timetable; document.getElementById("t1RowHeight").value = String(t1.rowHeight || 34);
@@ -3316,7 +3365,7 @@
         persistStateLocallyQuiet(); applyThemeAndMeta(); renderAll(); refreshOpenBookingModalSlots();
         if (settingsTab && settingsTab.classList.contains("active") && !settingsTab.contains(document.activeElement)) renderSettingsTab();
       } else if (payload.type === "bookings" && Array.isArray(payload.data)) {
-        state.bookings = payload.data.map(b => ({ ...b, status: VALID_STATUSES.includes(b.status) ? b.status : "예약" }));
+        state.bookings = payload.data.map(b => ({ ...b, status: normalizeStatus(b.status) }));
         persistStateLocallyQuiet(); renderAll(); refreshOpenBookingModalSlots();
       }
       updateAutosaveLabel();
