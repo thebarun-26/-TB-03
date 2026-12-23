@@ -38,6 +38,10 @@
       line-height: 1.4;
     }
     body.is-dragging .booking-card { pointer-events: none !important; }
+    body.is-dragging .cancel-item { pointer-events: none !important; }
+    body.is-paint-mode .slot-cell { cursor: cell; }
+    body.is-paint-mode .booking-card { cursor: crosshair; }
+    body.is-paint-painting { user-select: none; }
 
     /* Header */
     header {
@@ -168,6 +172,9 @@
     .btn-undo { background: #1e293b; border-color: #475569; color: #cbd5e1; }
     .btn-undo.has-undo { background: #0284c7; border-color: #38bdf8; color: #fff; }
     .btn-undo.has-undo:hover { background: #0369a1; }
+    .btn-paint { background: #6d28d9; border-color: #5b21b6; color: #fff; }
+    .btn-paint:hover { background: #5b21b6; }
+    .btn-paint.active-mode { background: #4c1d95; border-color: #c4b5fd; box-shadow: 0 0 0 3px rgba(167,139,250,0.45); }
     .btn-warn { background: #d97706; border-color: #b45309; color: #fff; }
     .btn-warn:hover { background: #b45309; }
     .btn-warn.active-mode { background: #dc2626; border-color: #991b1b; box-shadow: 0 0 0 3px rgba(220,38,38,0.25); }
@@ -293,6 +300,63 @@
     }
     .mode-banner.show { display: flex; }
 
+    /* Paint Mode Banner & Color Swatches */
+    .paint-banner {
+      display: none;
+      background: #f5f3ff;
+      border: 2px solid #7c3aed;
+      color: #4c1d95;
+      padding: 10px 14px;
+      border-radius: var(--radius);
+      margin-bottom: 12px;
+      font-weight: 700;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .paint-banner.show { display: flex; }
+    .paint-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .paint-swatches {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .paint-swatch {
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 50%;
+      border: 2px solid rgba(15, 23, 42, 0.25);
+      cursor: pointer;
+      transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s;
+    }
+    .paint-swatch:hover { transform: scale(1.12); }
+    .paint-swatch.active {
+      border-color: #0f172a;
+      box-shadow: 0 0 0 2px #fff, 0 0 0 4px #7c3aed;
+      transform: scale(1.15);
+    }
+    .paint-swatch.is-clear {
+      background: #fff;
+      font-size: 11px;
+      color: #64748b;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-eraser.active {
+      background: #0f172a;
+      border-color: #0f172a;
+      color: #fff;
+    }
+
     .legend-bar {
       display: flex;
       flex-wrap: wrap;
@@ -379,11 +443,12 @@
       border-bottom: 1px solid #e2e8f0;
       position: relative;
       cursor: pointer;
-      transition: background 0.1s;
+      transition: filter 0.1s, background 0.1s;
     }
     .slot-cell.hour-start { border-top: 2px solid #64748b; }
     .tt-col.col-highlight .slot-cell.half-start { border-top: 1px solid #94a3b8; }
     .slot-cell:hover { background: #eff6ff; }
+    .slot-cell.slot-painted:hover { filter: brightness(0.95); }
 
     .slot-cell.slot-blocked {
       background: repeating-linear-gradient(-45deg, #b0bec5, #b0bec5 6px, #cfd8dc 6px, #cfd8dc 12px) !important;
@@ -407,9 +472,9 @@
       white-space: nowrap;
       pointer-events: none;
     }
-    .slot-cell.drop-valid { background: rgba(37, 99, 235, 0.22) !important; box-shadow: inset 0 0 0 2px #2563eb; }
-    .slot-cell.drop-copy { background: rgba(15, 118, 110, 0.22) !important; box-shadow: inset 0 0 0 2px #0f766e; }
-    .slot-cell.drop-warn { background: rgba(220, 38, 38, 0.22) !important; box-shadow: inset 0 0 0 2px #dc2626; }
+    .slot-cell.drop-valid { background: rgba(37, 99, 235, 0.28) !important; box-shadow: inset 0 0 0 2px #2563eb; }
+    .slot-cell.drop-copy { background: rgba(15, 118, 110, 0.28) !important; box-shadow: inset 0 0 0 2px #0f766e; }
+    .slot-cell.drop-warn { background: rgba(220, 38, 38, 0.28) !important; box-shadow: inset 0 0 0 2px #dc2626; }
 
     .add-plus {
       position: absolute;
@@ -422,6 +487,7 @@
       pointer-events: none;
     }
     .slot-cell:hover .add-plus { opacity: 1; }
+    body.is-paint-mode .slot-cell:hover .add-plus { opacity: 0; }
 
     .now-line {
       position: absolute;
@@ -632,15 +698,26 @@
       box-shadow: 0 14px 34px rgba(220, 38, 38, 0.45) !important;
     }
 
-    /* Compact Right Cancel Panel */
+    /* Compact Right Cancel Panel (Drag Drop Target + Draggable Items) */
     .cancel-panel {
       background: #fff;
       border: 1px solid #94a3b8;
       border-radius: var(--radius);
       overflow: hidden;
       max-height: 72vh;
+      min-height: 220px;
       display: flex;
       flex-direction: column;
+      transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+    }
+    body.is-dragging .cancel-panel {
+      border: 2px dashed #f59e0b;
+      background: #fffbeb;
+    }
+    .cancel-panel.drag-over {
+      border: 2px solid #d97706 !important;
+      background: #fef3c7 !important;
+      box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.25);
     }
     .cancel-header {
       background: #f8fafc;
@@ -651,6 +728,30 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      pointer-events: none;
+    }
+    .cancel-panel.drag-over .cancel-header {
+      background: #fde68a;
+      color: #78350f;
+    }
+    .cancel-drop-hint {
+      display: none;
+      margin: 6px 6px 0;
+      padding: 7px 6px;
+      border-radius: 5px;
+      border: 1px dashed #d97706;
+      background: rgba(254, 243, 199, 0.9);
+      color: #92400e;
+      font-size: 10.5px;
+      font-weight: 800;
+      text-align: center;
+      pointer-events: none;
+    }
+    body.is-dragging .cancel-drop-hint { display: block; }
+    .cancel-panel.drag-over .cancel-drop-hint {
+      background: #d97706;
+      color: #fff;
+      border-style: solid;
     }
     .cancel-list { padding: 6px; overflow-y: auto; flex: 1; }
     .cancel-item {
@@ -662,9 +763,12 @@
       background: #f8fafc;
       font-size: 10.5px;
       line-height: 1.3;
-      cursor: pointer;
+      cursor: grab;
+      user-select: none;
     }
     .cancel-item:hover { background: #eff6ff; border-color: #93c5fd; }
+    .cancel-item:active { cursor: grabbing; }
+    .cancel-item.dragging { opacity: 0.35; border-style: dashed; }
 
     /* Toast */
     .toast {
@@ -999,7 +1103,7 @@
 
     @media print {
       body { background: #fff; font-size: 11px; }
-      header, .tabs, .header-actions, .mode-banner, .legend-bar .print-hide,
+      header, .tabs, .header-actions, .mode-banner, .paint-banner, .legend-bar .print-hide,
       .toolbar button, #gridSearch, .cancel-panel, .toast, .modal-backdrop, .widget-controls, .kpi-edit-btn, .trash-drop-zone, .bottom-date-bar {
         display: none !important;
       }
@@ -1009,7 +1113,7 @@
       .sheet-wrap { max-height: none !important; overflow: visible !important; border: 1px solid #000; }
       .sheet-inner { min-width: 0 !important; width: 100%; }
       .shift-field input { border: none; background: transparent; padding: 0; font-weight: 700; }
-      .booking-card, .tt-th, .slot-cell.slot-blocked, .lunch-banner {
+      .booking-card, .tt-th, .slot-cell.slot-blocked, .slot-cell.slot-painted, .lunch-banner {
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
@@ -1034,6 +1138,7 @@
   <div class="header-actions">
     <button class="btn-primary" onclick="openBookingModal()">+ 새 예약 등록</button>
     <button class="btn-undo" id="btnUndoHeader" onclick="undoLastAction()" disabled title="방금 전 작업 되돌리기 (Ctrl+Z)">↩️ 되돌리기</button>
+    <button class="btn-paint" id="btnPaintMode" onclick="togglePaintMode()">🎨 칸 색칠(OFF)</button>
     <button class="btn-warn" id="btnBlockMode" onclick="toggleBlockMode()">🔒 개별 시간대 마감(OFF)</button>
     <button class="btn-dark" onclick="openBulkBlockModal()">일괄 마감/조기마감</button>
     <button class="btn-dark" onclick="openCloudSyncModal()">☁️ 서버 상태</button>
@@ -1086,6 +1191,29 @@
       </div>
     </div>
 
+    <!-- Paint Mode Banner -->
+    <div class="paint-banner" id="paintModeBanner">
+      <span>🎨 칸 색칠 모드 켜짐 — 빈 칸을 클릭·드래그하면 한 번에 색칠되고, 예약 카드를 클릭하면 카드 색이 바뀝니다.</span>
+      <div class="paint-controls">
+        <div class="paint-swatches" id="paintSwatchBar">
+          <button type="button" class="paint-swatch active" data-color="#fef08a" style="background:#fef08a;" title="노랑" onclick="selectPaintColor('#fef08a')"></button>
+          <button type="button" class="paint-swatch" data-color="#bbf7d0" style="background:#bbf7d0;" title="초록" onclick="selectPaintColor('#bbf7d0')"></button>
+          <button type="button" class="paint-swatch" data-color="#bae6fd" style="background:#bae6fd;" title="하늘" onclick="selectPaintColor('#bae6fd')"></button>
+          <button type="button" class="paint-swatch" data-color="#fbcfe8" style="background:#fbcfe8;" title="분홍" onclick="selectPaintColor('#fbcfe8')"></button>
+          <button type="button" class="paint-swatch" data-color="#ddd6fe" style="background:#ddd6fe;" title="보라" onclick="selectPaintColor('#ddd6fe')"></button>
+          <button type="button" class="paint-swatch" data-color="#fed7aa" style="background:#fed7aa;" title="살구" onclick="selectPaintColor('#fed7aa')"></button>
+          <button type="button" class="paint-swatch" data-color="#fecaca" style="background:#fecaca;" title="연빨강" onclick="selectPaintColor('#fecaca')"></button>
+          <button type="button" class="paint-swatch" data-color="#99f6e4" style="background:#99f6e4;" title="민트" onclick="selectPaintColor('#99f6e4')"></button>
+          <button type="button" class="paint-swatch" data-color="#cbd5e1" style="background:#cbd5e1;" title="회색" onclick="selectPaintColor('#cbd5e1')"></button>
+          <button type="button" class="paint-swatch" data-color="#fde047" style="background:#fde047;" title="진노랑" onclick="selectPaintColor('#fde047')"></button>
+        </div>
+        <input type="color" id="paintColorPicker" value="#fef08a" title="직접 색상 고르기" oninput="selectPaintColor(this.value)" />
+        <button type="button" class="btn-xs btn-eraser" id="btnPaintEraser" onclick="togglePaintEraser()">🧹 색 지우기</button>
+        <button type="button" class="btn-xs btn-danger" onclick="clearDaySlotColors()">선택일 색칠 전체 삭제</button>
+        <button type="button" class="btn-primary btn-xs" onclick="togglePaintMode()">색칠 모드 종료</button>
+      </div>
+    </div>
+
     <div class="mode-banner" id="blockModeBanner">
       <span>🔒 시간대 마감(차단) 모드 켜짐 — 원하는 칸을 클릭하면 즉시 마감되거나, 이미 막힌 칸(요일 고정 휴진 포함)을 해제할 수 있습니다.</span>
       <div style="display:flex; gap:6px; align-items:center;">
@@ -1100,7 +1228,7 @@
         <span><i class="legend-dot" style="background:#fef08a; border-color:#eab308;"></i>첫치료</span>
         <span><i class="legend-dot" style="background:#f8d7da; border-color:#e5a3ab;"></i>완료</span>
         <span><i class="legend-dot" style="background:#cbd5e1;"></i>휴진/마감</span>
-        <span class="print-hide" style="color:var(--primary); font-weight:700;">💡 드래그=이동 · Ctrl+드래그=복사 추가 · 🗑️휴지통 드래그=즉시 삭제 · Ctrl+Z=되돌리기</span>
+        <span class="print-hide" style="color:var(--primary); font-weight:700;">💡 드래그=이동 · 취소칸 드래그=취소 · Ctrl+드래그=복사 · 🗑️휴지통=삭제 · 🎨색칠=클릭/드래그</span>
       </div>
       <div id="miniDayCounts" style="font-weight:700; color:#334155;"></div>
     </div>
@@ -1113,11 +1241,15 @@
         </div>
       </div>
 
-      <aside class="cancel-panel" id="cancelPanel">
+      <aside class="cancel-panel" id="cancelPanel"
+             ondragover="onCancelPanelDragOver(event)"
+             ondragleave="onCancelPanelDragLeave(event)"
+             ondrop="onCancelPanelDrop(event)">
         <div class="cancel-header">
           <span>취소자 현황</span>
           <span id="cancelCountBadge" style="font-size:11px; color:var(--red);">0건</span>
         </div>
+        <div class="cancel-drop-hint" id="cancelDropHint">📥 여기에 놓으면 취소칸으로 이동</div>
         <div class="cancel-list" id="cancelListBody"></div>
       </aside>
     </div>
@@ -1372,6 +1504,7 @@
 
     <form id="bookingForm" onsubmit="saveBooking(event)">
       <input type="hidden" id="editId" />
+      <input type="hidden" id="fCardColor" value="" />
       <div class="form-grid">
         <div class="form-field">
           <label>예약일자 *</label>
@@ -1421,6 +1554,20 @@
           <div class="check-row">
             <label><input type="checkbox" id="fIsFirst" onchange="bookingFirstTouched = true" /> 첫치료(노랑)</label>
             <label><input type="checkbox" id="fIsSameDay" /> 당일(당)</label>
+          </div>
+        </div>
+        <div class="form-field full">
+          <label>예약 카드 색상 (선택)</label>
+          <div class="paint-swatches" id="modalCardColorRow">
+            <button type="button" class="paint-swatch is-clear active" data-mcolor="" title="기본색" onclick="setModalCardColor('')">기본</button>
+            <button type="button" class="paint-swatch" data-mcolor="#fef08a" style="background:#fef08a;" title="노랑" onclick="setModalCardColor('#fef08a')"></button>
+            <button type="button" class="paint-swatch" data-mcolor="#bbf7d0" style="background:#bbf7d0;" title="초록" onclick="setModalCardColor('#bbf7d0')"></button>
+            <button type="button" class="paint-swatch" data-mcolor="#bae6fd" style="background:#bae6fd;" title="하늘" onclick="setModalCardColor('#bae6fd')"></button>
+            <button type="button" class="paint-swatch" data-mcolor="#fbcfe8" style="background:#fbcfe8;" title="분홍" onclick="setModalCardColor('#fbcfe8')"></button>
+            <button type="button" class="paint-swatch" data-mcolor="#ddd6fe" style="background:#ddd6fe;" title="보라" onclick="setModalCardColor('#ddd6fe')"></button>
+            <button type="button" class="paint-swatch" data-mcolor="#fed7aa" style="background:#fed7aa;" title="살구" onclick="setModalCardColor('#fed7aa')"></button>
+            <button type="button" class="paint-swatch" data-mcolor="#fecaca" style="background:#fecaca;" title="연빨강" onclick="setModalCardColor('#fecaca')"></button>
+            <input type="color" id="modalCardColorPicker" value="#fef08a" title="직접 색상 고르기" oninput="setModalCardColor(this.value)" />
           </div>
         </div>
         <div class="form-field full">
@@ -1938,7 +2085,7 @@
       <strong style="color:var(--primary);">💡 자동 실시간 공유 안내</strong>
       <ol>
         <li><strong>메인·보조 PC 구분 없음:</strong> 어떤 컴퓨터에서 사이트를 열든 자동으로 Firebase 서버 DB(<code>thebarun-d0e52</code>)에 연결됩니다.</li>
-        <li><strong>실시간 자동 저장:</strong> 예약 등록·이동·삭제·마감·설정이 1초 만에 서버에 저장되고 열려 있는 모든 PC에 동시 반영됩니다.</li>
+        <li><strong>실시간 자동 저장:</strong> 예약 등록·이동·삭제·마감·색칠·설정이 1초 만에 서버에 저장되고 열려 있는 모든 PC에 동시 반영됩니다.</li>
         <li><strong>기존 백업 데이터 올리기:</strong> 예전 PC에서 받은 백업(JSON) 파일이 있다면 상단 <b>[복원]</b> 버튼으로 불러오면 서버와 모든 PC에 즉시 반영됩니다.</li>
       </ol>
     </div>
@@ -2047,8 +2194,10 @@
     };
   }
 
-  let state = { settings: getDefaultSettings(), bookings: [], blocks: {}, notices: {}, patients: {} };
-  let blockMode = false, draggingBookingId = null, undoStack = [], toastTimer = null;
+  let state = { settings: getDefaultSettings(), bookings: [], blocks: {}, slotColors: {}, notices: {}, patients: {} };
+  let blockMode = false, paintMode = false, paintColor = "#fef08a", paintEraser = false;
+  let isPaintingDrag = false, paintStrokeChanged = false;
+  let draggingBookingId = null, undoStack = [], toastTimer = null;
   let dialogCallback = null, dialogExpectedText = null, isApplyingRemote = false;
   let storageOk = { ls: false, idb: false }, lastSavedTs = 0;
   let bookingStatusTouched = false, bookingFirstTouched = false;
@@ -2074,7 +2223,14 @@
   }
 
   function pushUndo(label, undoSyncOpts = { syncAllBookings: true }) {
-    undoStack.push({ label, bookings: deepClone(state.bookings), blocks: deepClone(state.blocks), notices: deepClone(state.notices), undoSyncOpts });
+    undoStack.push({
+      label,
+      bookings: deepClone(state.bookings),
+      blocks: deepClone(state.blocks),
+      slotColors: deepClone(state.slotColors || {}),
+      notices: deepClone(state.notices),
+      undoSyncOpts
+    });
     if (undoStack.length > MAX_UNDO) undoStack.shift();
     updateUndoButton();
   }
@@ -2084,6 +2240,7 @@
     const entry = undoStack.pop();
     state.bookings = entry.bookings;
     state.blocks = entry.blocks;
+    state.slotColors = entry.slotColors || {};
     state.notices = entry.notices;
     updateUndoButton();
     saveState(entry.undoSyncOpts || { syncAllBookings: true });
@@ -2166,6 +2323,12 @@
   function getAllSubItemEntries() { const out = []; getAllDepartments().forEach(d => (d.subItems || []).forEach(si => out.push({ part: d.name, name: si.name, duration: si.duration || 10, key: `${d.name}||${si.name}` }))); return out; }
   function getSlotSpan(partName, subItemName) { const dept = getDeptByName(partName); if (dept && Array.isArray(dept.subItems)) { const si = dept.subItems.find(x => x.name === subItemName); if (si && si.duration) return Math.max(1, Math.round(Number(si.duration) / 10)); } return 1; }
   function getSelectedDate() { const el = document.getElementById("selectedDate"); return (el && el.value) ? el.value : getLocalDateStr(0); }
+  function isDarkHex(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+    if (!m) return false;
+    const n = parseInt(m[1], 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) < 135;
+  }
 
   // ==================== STATE NORMALIZE & STORAGE ====================
   function normalizeState(raw) {
@@ -2185,8 +2348,15 @@
       tab2: { revisitThreshold: (rs.tab2 && rs.tab2.revisitThreshold) || def.tab2.revisitThreshold, kpis: (rs.tab2 && Array.isArray(rs.tab2.kpis)) ? rs.tab2.kpis : def.tab2.kpis, widgets: (rs.tab2 && Array.isArray(rs.tab2.widgets)) ? rs.tab2.widgets : def.tab2.widgets },
       tab3: { ...def.tab3, ...(rs.tab3 || {}), selectedColumns: (rs.tab3 && Array.isArray(rs.tab3.selectedColumns)) ? rs.tab3.selectedColumns : [] }
     };
-    const bookings = Array.isArray(raw.bookings) ? raw.bookings.map(b => ({ ...b, status: normalizeStatus(b.status) })) : [];
-    return { settings: mergedSettings, bookings, blocks: (raw.blocks && typeof raw.blocks === "object") ? raw.blocks : {}, notices: (raw.notices && typeof raw.notices === "object") ? raw.notices : {}, patients: (raw.patients && typeof raw.patients === "object") ? raw.patients : {} };
+    const bookings = Array.isArray(raw.bookings) ? raw.bookings.map(b => ({ ...b, status: normalizeStatus(b.status), cardColor: b.cardColor || "" })) : [];
+    return {
+      settings: mergedSettings,
+      bookings,
+      blocks: (raw.blocks && typeof raw.blocks === "object") ? raw.blocks : {},
+      slotColors: (raw.slotColors && typeof raw.slotColors === "object") ? raw.slotColors : {},
+      notices: (raw.notices && typeof raw.notices === "object") ? raw.notices : {},
+      patients: (raw.patients && typeof raw.patients === "object") ? raw.patients : {}
+    };
   }
 
   function openClinicIDB() {
@@ -2378,6 +2548,7 @@
   function switchTab(name) {
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
     document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + name));
+    if (name !== "timetable" && paintMode) togglePaintMode(false);
     if (name === "settings") renderSettingsTab();
     else renderAll();
   }
@@ -2437,9 +2608,126 @@
     saveState();
   }
 
-  // ==================== TAB 1: TIMETABLE & TRASH DRAG DELETE ====================
-  function toggleBlockMode() {
-    blockMode = !blockMode;
+  // ==================== PAINT MODE (SLOT & CARD COLORING) ====================
+  function togglePaintMode(forceState = null) {
+    const next = forceState !== null ? !!forceState : !paintMode;
+    paintMode = next;
+    if (paintMode && blockMode) toggleBlockMode(false);
+    isPaintingDrag = false;
+    paintStrokeChanged = false;
+    document.body.classList.toggle("is-paint-mode", paintMode);
+    document.body.classList.remove("is-paint-painting");
+    const btn = document.getElementById("btnPaintMode");
+    if (btn) {
+      btn.classList.toggle("active-mode", paintMode);
+      btn.textContent = paintMode ? "🎨 색칠 모드 켜짐 (종료)" : "🎨 칸 색칠(OFF)";
+    }
+    document.getElementById("paintModeBanner")?.classList.toggle("show", paintMode);
+  }
+
+  function selectPaintColor(color) {
+    paintColor = color || "#fef08a";
+    paintEraser = false;
+    const picker = document.getElementById("paintColorPicker");
+    if (picker && /^#[0-9a-f]{6}$/i.test(paintColor)) picker.value = paintColor;
+    document.getElementById("btnPaintEraser")?.classList.remove("active");
+    document.querySelectorAll("#paintSwatchBar .paint-swatch").forEach(btn => {
+      btn.classList.toggle("active", (btn.dataset.color || "").toLowerCase() === paintColor.toLowerCase());
+    });
+  }
+
+  function togglePaintEraser() {
+    paintEraser = !paintEraser;
+    document.getElementById("btnPaintEraser")?.classList.toggle("active", paintEraser);
+    if (paintEraser) {
+      document.querySelectorAll("#paintSwatchBar .paint-swatch").forEach(btn => btn.classList.remove("active"));
+    } else {
+      selectPaintColor(paintColor);
+    }
+  }
+
+  function paintSlotCellElement(cellEl) {
+    if (!cellEl || cellEl.classList.contains("slot-blocked")) return;
+    const date = getSelectedDate(), part = cellEl.dataset.part, time = cellEl.dataset.time;
+    const key = `${date}|${part}|${time}`;
+    const nextColor = paintEraser ? "" : paintColor;
+    const curColor = (state.slotColors && state.slotColors[key]) ? state.slotColors[key] : "";
+    if (curColor.toLowerCase() === nextColor.toLowerCase()) return;
+
+    if (!paintStrokeChanged) {
+      pushUndo(paintEraser ? "예약칸 색 지우기" : "예약칸 색칠", { skipMeta: false });
+      paintStrokeChanged = true;
+    }
+    if (!state.slotColors || typeof state.slotColors !== "object") state.slotColors = {};
+    if (nextColor) {
+      state.slotColors[key] = nextColor;
+      cellEl.style.backgroundColor = nextColor;
+      cellEl.classList.add("slot-painted");
+    } else {
+      delete state.slotColors[key];
+      cellEl.style.backgroundColor = "";
+      cellEl.classList.remove("slot-painted");
+    }
+  }
+
+  function onSlotMouseDown(e) {
+    if (!paintMode || e.button !== 0) return;
+    e.preventDefault();
+    isPaintingDrag = true;
+    paintStrokeChanged = false;
+    document.body.classList.add("is-paint-painting");
+    paintSlotCellElement(e.currentTarget);
+  }
+
+  function onSlotMouseEnter(e) {
+    if (!paintMode || !isPaintingDrag) return;
+    paintSlotCellElement(e.currentTarget);
+  }
+
+  function paintBookingCard(bookingId) {
+    const b = state.bookings.find(x => x.id === bookingId);
+    if (!b) return;
+    const nextColor = paintEraser ? "" : paintColor;
+    if ((b.cardColor || "").toLowerCase() === nextColor.toLowerCase()) return;
+    pushUndo(`${b.name} 카드 색 ${paintEraser ? "초기화" : "변경"}`, { skipMeta: true, booking: deepClone(b) });
+    b.cardColor = nextColor;
+    saveState({ skipMeta: true, booking: b });
+    renderTimetable();
+    showToast(paintEraser ? `${b.name}님 카드 색을 기본색으로 되돌렸습니다.` : `${b.name}님 카드 색을 변경했습니다.`, true);
+  }
+
+  function clearDaySlotColors() {
+    const date = getSelectedDate();
+    const keys = Object.keys(state.slotColors || {}).filter(k => k.startsWith(date + "|"));
+    if (!keys.length) { showToast("선택한 날짜에 칠해진 빈 칸이 없습니다."); return; }
+    showConfirm(`${date} 날짜에 색칠된 예약칸 ${keys.length}개의 색상을 모두 지울까요?`, () => {
+      pushUndo(`${date} 칸 색칠 전체 삭제`, { skipMeta: false });
+      keys.forEach(k => delete state.slotColors[k]);
+      saveState({ skipMeta: false });
+      renderTimetable();
+      showToast(`${date} 칸 색칠을 모두 지웠습니다.`, true);
+    }, "칸 색칠 전체 삭제");
+  }
+
+  function setModalCardColor(color) {
+    const val = color || "";
+    document.getElementById("fCardColor").value = val;
+    const picker = document.getElementById("modalCardColorPicker");
+    if (picker && /^#[0-9a-f]{6}$/i.test(val)) picker.value = val;
+    document.querySelectorAll("#modalCardColorRow .paint-swatch").forEach(btn => {
+      btn.classList.toggle("active", (btn.dataset.mcolor || "").toLowerCase() === val.toLowerCase());
+    });
+  }
+
+  function onBookingCardClick(bookingId) {
+    if (paintMode) { paintBookingCard(bookingId); return; }
+    openBookingModal(bookingId);
+  }
+
+  // ==================== TAB 1: TIMETABLE, CANCEL DROP & TRASH DROP ====================
+  function toggleBlockMode(forceState = null) {
+    blockMode = forceState !== null ? !!forceState : !blockMode;
+    if (blockMode && paintMode) togglePaintMode(false);
     const btn = document.getElementById("btnBlockMode");
     btn.classList.toggle("active-mode", blockMode);
     btn.textContent = blockMode ? "🔓 마감 모드 켜짐 (종료)" : "🔒 개별 시간대 마감(OFF)";
@@ -2447,6 +2735,7 @@
   }
 
   function handleSlotClick(part, time) {
+    if (paintMode) return;
     const date = getSelectedDate(), eff = getEffectiveBlock(date, part, time);
     if (blockMode) {
       pushUndo(`${part} ${time} ${eff ? "마감 해제" : "마감"}`, { skipMeta: false });
@@ -2481,15 +2770,38 @@
 
   function clearDropHighlights() { document.querySelectorAll(".slot-cell.drop-valid, .slot-cell.drop-copy, .slot-cell.drop-warn").forEach(el => el.classList.remove("drop-valid", "drop-copy", "drop-warn")); }
   function resetTrashZoneUI() { const z = document.getElementById("trashDropZone"), l = document.getElementById("trashDropLabel"); if (z) z.classList.remove("drag-over"); if (l) l.textContent = "휴지통 (드래그 삭제)"; }
+  function resetCancelPanelUI() { const p = document.getElementById("cancelPanel"), h = document.getElementById("cancelDropHint"); if (p) p.classList.remove("drag-over"); if (h) h.textContent = "📥 여기에 놓으면 취소칸으로 이동"; }
   function getPreviewSpanForMove(booking, targetPart) { if (booking.part === targetPart) return getSlotSpan(booking.part, booking.subItem); const d = getDeptByName(targetPart); return getSlotSpan(targetPart, (d && d.subItems && d.subItems[0]) ? d.subItems[0].name : ""); }
 
-  function onCardDragStart(e, bookingId) { draggingBookingId = bookingId; e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("text/plain", bookingId); e.currentTarget.classList.add("dragging"); setTimeout(() => document.body.classList.add("is-dragging"), 0); }
-  function onCardDragEnd(e) { draggingBookingId = null; e.currentTarget.classList.remove("dragging"); document.body.classList.remove("is-dragging"); clearDropHighlights(); resetTrashZoneUI(); }
+  function onCardDragStart(e, bookingId) {
+    if (paintMode) { e.preventDefault(); return; }
+    draggingBookingId = bookingId;
+    e.dataTransfer.effectAllowed = "copyMove";
+    e.dataTransfer.setData("text/plain", bookingId);
+    e.currentTarget.classList.add("dragging");
+    setTimeout(() => document.body.classList.add("is-dragging"), 0);
+  }
+  function onCardDragEnd(e) {
+    draggingBookingId = null;
+    e.currentTarget.classList.remove("dragging");
+    document.body.classList.remove("is-dragging");
+    clearDropHighlights();
+    resetTrashZoneUI();
+    resetCancelPanelUI();
+  }
 
-  function onTrashDragOver(e) { if (!draggingBookingId) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; clearDropHighlights(); document.getElementById("trashDropZone")?.classList.add("drag-over"); const l = document.getElementById("trashDropLabel"); if (l) l.textContent = "여기에 놓으면 즉시 삭제!"; }
+  function onTrashDragOver(e) {
+    if (!draggingBookingId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    clearDropHighlights();
+    resetCancelPanelUI();
+    document.getElementById("trashDropZone")?.classList.add("drag-over");
+    const l = document.getElementById("trashDropLabel"); if (l) l.textContent = "여기에 놓으면 즉시 삭제!";
+  }
   function onTrashDragLeave(e) { if (!e.currentTarget.contains(e.relatedTarget)) resetTrashZoneUI(); }
   function onTrashDrop(e) {
-    e.preventDefault(); resetTrashZoneUI(); clearDropHighlights(); document.body.classList.remove("is-dragging");
+    e.preventDefault(); resetTrashZoneUI(); resetCancelPanelUI(); clearDropHighlights(); document.body.classList.remove("is-dragging");
     const bookingId = e.dataTransfer.getData("text/plain") || draggingBookingId;
     draggingBookingId = null;
     const booking = state.bookings.find(b => b.id === bookingId);
@@ -2501,9 +2813,34 @@
     showToast(`🗑️ ${booking.name}님 예약(${booking.part} ${booking.time})을 휴지통으로 삭제했습니다.`, true);
   }
 
+  function onCancelPanelDragOver(e) {
+    if (!draggingBookingId) return;
+    const booking = state.bookings.find(b => b.id === draggingBookingId);
+    if (!booking || booking.status === "취소") return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    clearDropHighlights();
+    resetTrashZoneUI();
+    document.getElementById("cancelPanel")?.classList.add("drag-over");
+    const h = document.getElementById("cancelDropHint"); if (h) h.textContent = "여기에 놓으면 즉시 취소 이동!";
+  }
+  function onCancelPanelDragLeave(e) { if (!e.currentTarget.contains(e.relatedTarget)) resetCancelPanelUI(); }
+  function onCancelPanelDrop(e) {
+    e.preventDefault(); resetCancelPanelUI(); resetTrashZoneUI(); clearDropHighlights(); document.body.classList.remove("is-dragging");
+    const bookingId = e.dataTransfer.getData("text/plain") || draggingBookingId;
+    draggingBookingId = null;
+    const booking = state.bookings.find(b => b.id === bookingId);
+    if (!booking || booking.status === "취소") return;
+    pushUndo(`${booking.name} 예약 취소 이동`, { skipMeta: true, booking: deepClone(booking) });
+    booking.status = "취소";
+    saveState({ skipMeta: true, booking });
+    renderAll();
+    showToast(`${booking.name}님 예약을 취소칸으로 이동했습니다. (원래 칸 비움)`, true);
+  }
+
   function onSlotDragOver(e) {
     if (!draggingBookingId) return;
-    e.preventDefault(); resetTrashZoneUI();
+    e.preventDefault(); resetTrashZoneUI(); resetCancelPanelUI();
     const isCopy = !!(e.ctrlKey || e.metaKey); e.dataTransfer.dropEffect = isCopy ? "copy" : "move";
     const cell = e.currentTarget, part = cell.dataset.part, time = cell.dataset.time, secId = cell.dataset.sec, startIdx = Number(cell.dataset.idx);
     const booking = state.bookings.find(b => b.id === draggingBookingId); if (!booking) return;
@@ -2518,15 +2855,17 @@
   }
 
   function executeCardMove(booking, targetPart, targetTime) {
-    pushUndo(`${booking.name} 예약 이동`, { skipMeta: true, booking: deepClone(booking) });
+    const wasCancelled = booking.status === "취소";
+    pushUndo(`${booking.name} ${wasCancelled ? "예약 복구" : "예약 이동"}`, { skipMeta: true, booking: deepClone(booking) });
     const prevPart = booking.part; booking.part = targetPart; booking.time = targetTime;
+    if (wasCancelled) booking.status = "예약";
     if (prevPart !== targetPart) {
       const dept = getDeptByName(targetPart), validSubs = (dept && dept.subItems) ? dept.subItems.map(s => s.name) : [];
       if (!validSubs.includes(booking.subItem)) booking.subItem = validSubs[0] || "";
       if (dept && dept.defaultStaff) booking.staff = dept.defaultStaff;
     }
     saveState({ skipMeta: true, booking }); renderAll();
-    showToast(`${booking.name}님 예약이 [${targetPart} ${targetTime}](으)로 이동되었습니다.`, true);
+    showToast(wasCancelled ? `${booking.name}님 취소 예약이 [${targetPart} ${targetTime}](으)로 복구되었습니다.` : `${booking.name}님 예약이 [${targetPart} ${targetTime}](으)로 이동되었습니다.`, true);
   }
 
   function executeCardCopy(booking, targetPart, targetTime) {
@@ -2536,19 +2875,19 @@
       if (!validSubs.includes(subItem)) subItem = validSubs[0] || "";
       if (dept && dept.defaultStaff) staff = dept.defaultStaff;
     }
-    const copyRec = { id: "B" + Date.now() + "_" + Math.floor(Math.random() * 1000), date: getSelectedDate(), part: targetPart, subItem, time: targetTime, chartNo: booking.chartNo || "", name: booking.name || "", phone: booking.phone || "", staff, note: booking.note || "", status: "예약", isFirst: false, isSameDay: !!booking.isSameDay };
+    const copyRec = { id: "B" + Date.now() + "_" + Math.floor(Math.random() * 1000), date: getSelectedDate(), part: targetPart, subItem, time: targetTime, chartNo: booking.chartNo || "", name: booking.name || "", phone: booking.phone || "", staff, note: booking.note || "", status: "예약", isFirst: false, isSameDay: !!booking.isSameDay, cardColor: booking.cardColor || "" };
     pushUndo(`${copyRec.name} 예약 복사 추가`, { skipMeta: true, deletedBookingId: copyRec.id });
     state.bookings.push(copyRec); saveState({ skipMeta: true, booking: copyRec }); renderAll();
     showToast(`기존 예약 유지 + ${copyRec.name}님 예약이 [${targetPart} ${targetTime}]에 추가되었습니다.`, true);
   }
 
   function onSlotDrop(e) {
-    e.preventDefault(); clearDropHighlights(); resetTrashZoneUI(); document.body.classList.remove("is-dragging");
+    e.preventDefault(); clearDropHighlights(); resetTrashZoneUI(); resetCancelPanelUI(); document.body.classList.remove("is-dragging");
     const isCopy = !!(e.ctrlKey || e.metaKey), bookingId = e.dataTransfer.getData("text/plain") || draggingBookingId;
     draggingBookingId = null;
     const booking = state.bookings.find(b => b.id === bookingId); if (!booking) return;
     const cell = e.currentTarget, targetPart = cell.dataset.part, targetTime = cell.dataset.time, secId = cell.dataset.sec, startIdx = Number(cell.dataset.idx);
-    if (!isCopy && booking.part === targetPart && booking.time === targetTime) return;
+    if (!isCopy && booking.status !== "취소" && booking.part === targetPart && booking.time === targetTime) return;
     const date = getSelectedDate(), section = getDaySchedule(date).sections.find(s => s.id === secId); if (!section) return;
     const span = getPreviewSpanForMove(booking, targetPart);
     if (state.settings.tab1.preventOverlap) {
@@ -2557,7 +2896,7 @@
     }
     const { overflows, blockedReason } = checkRangeConflict(date, section.slots, targetPart, startIdx, span);
     const runAction = () => isCopy ? executeCardCopy(booking, targetPart, targetTime) : executeCardMove(booking, targetPart, targetTime);
-    const lbl = isCopy ? "복사 추가" : "이동";
+    const lbl = isCopy ? "복사 추가" : (booking.status === "취소" ? "복구 이동" : "이동");
     if (blockedReason) { showConfirm(`[${targetPart} ${targetTime}] 구간에 "${blockedReason}" 마감 시간대가 포함되어 있습니다. 그래도 ${lbl}할까요?`, runAction, `마감 구간 ${lbl} 확인`); return; }
     if (overflows) { showConfirm(`선택한 시간(${targetTime})이 해당 진료 세션 종료 시각을 초과합니다. 그래도 ${lbl}할까요?`, runAction, `시간 초과 ${lbl} 확인`); return; }
     runAction();
@@ -2585,8 +2924,8 @@
     else if (!depts.length) container.innerHTML = `<div class="closed-day-banner">표시할 부서가 없습니다. 1번 탭 설정에서 부서를 선택해주세요.</div>`;
     else {
       const search = document.getElementById("gridSearch").value.trim().toLowerCase();
-      // 취소된 예약은 타임테이블에서 제외하고 우측 취소자 현황 패널에만 표시
       const dayBookings = state.bookings.filter(b => b.date === date && b.status !== "취소");
+      const slotColors = state.slotColors || {};
       const isToday = date === getLocalDateStr(0), now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
       const nowText = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 
@@ -2605,9 +2944,11 @@
           colsHtml += `<div class="tt-col ${dept.highlightBorder ? "col-highlight" : ""}" data-part="${esc(part)}" data-sec="${sec.id}">`;
           slots.forEach((t, idx) => {
             const effBlock = getEffectiveBlock(date, part, t);
-            const blkCls = effBlock ? (effBlock.isAuto ? "slot-blocked auto-block" : "slot-blocked") : "";
+            const cellColor = (!effBlock && slotColors[`${date}|${part}|${t}`]) ? slotColors[`${date}|${part}|${t}`] : "";
+            const blkCls = effBlock ? (effBlock.isAuto ? "slot-blocked auto-block" : "slot-blocked") : (cellColor ? "slot-painted" : "");
+            const bgStyle = cellColor ? `style="background-color:${esc(cellColor)};"` : "";
             const inner = effBlock ? `<span class="block-label" title="${esc(effBlock.reason)}">${effBlock.isAuto ? "⛔" : "🔒"} ${esc(effBlock.reason)}</span>` : `<span class="add-plus">+</span>`;
-            colsHtml += `<div class="slot-cell ${t.endsWith(":00") ? "hour-start" : ""} ${t.endsWith(":30") ? "half-start" : ""} ${blkCls}" data-part="${esc(part)}" data-time="${t}" data-sec="${sec.id}" data-idx="${idx}" onclick="handleSlotClick('${escJsAttr(part)}','${escJsAttr(t)}')" ondragover="onSlotDragOver(event)" ondrop="onSlotDrop(event)">${inner}</div>`;
+            colsHtml += `<div class="slot-cell ${t.endsWith(":00") ? "hour-start" : ""} ${t.endsWith(":30") ? "half-start" : ""} ${blkCls}" ${bgStyle} data-part="${esc(part)}" data-time="${t}" data-sec="${sec.id}" data-idx="${idx}" onmousedown="onSlotMouseDown(event)" onmouseenter="onSlotMouseEnter(event)" onclick="handleSlotClick('${escJsAttr(part)}','${escJsAttr(t)}')" ondragover="onSlotDragOver(event)" ondrop="onSlotDrop(event)">${inner}</div>`;
           });
           const colItems = [];
           dayBookings.filter(b => b.part === part).forEach(b => {
@@ -2624,8 +2965,15 @@
             const showSub = t1.showSubItem !== false && b.subItem && b.subItem !== "일반진료";
             const isMT = b.part === "도수치료" || b.part === "충격파";
             const mtCnt = isMT ? (mtCountMap.get((b.chartNo || "").trim()) || { m: 0, t: 0 }) : null;
-            const mtHtml = mtCnt ? `<span style="display:inline-block;font-size:9px;font-weight:800;padding:0 4px;border-radius:3px;background:rgba(15,118,110,0.14);color:#0f766e;margin-left:3px;">M:${mtCnt.m}회, T:${mtCnt.t}회</span>` : "";
-            colsHtml += `<div class="booking-card status-${esc(b.status)} ${firstCls} ${matchSearch ? "search-hit" : ""}" draggable="true" style="top:${item.startIdx * rowH + 1}px; height:${item.clampedSpan * rowH - 3}px; left:calc(${leftPct}% + 1px); width:calc(${widthPct}% - 2px);" title="${esc(b.time)} ${esc(b.part)} ${esc(b.subItem || "")} · ${esc(b.chartNo)} ${esc(b.name)}${mtCnt ? ` (M:${mtCnt.m}회, T:${mtCnt.t}회)` : ""}" ondragstart="onCardDragStart(event, '${escJsAttr(b.id)}')" ondragend="onCardDragEnd(event)" onclick="event.stopPropagation(); openBookingModal('${escJsAttr(b.id)}')"><div class="chip-top"><span>${esc(titleTxt)}</span>${t1.showTags !== false ? `<span>${b.isFirst ? '<span class="tag-pill tag-first">첫</span>' : ''}${b.isSameDay ? '<span class="tag-pill tag-same">당</span>' : ''}</span>` : ''}</div><div class="chip-sub">${showSub ? `<span class="code-badge">${esc(b.subItem)}</span>` : ""}${t1.showStaff !== false && b.staff ? esc(b.staff) : ""}${mtHtml}</div>${(t1.showNote !== false && item.clampedSpan >= 2 && b.note) ? `<div class="chip-note">${esc(b.note)}</div>` : ""}</div>`;
+            const customColor = b.cardColor || "";
+            const darkText = customColor && isDarkHex(customColor);
+            const customStyle = customColor ? `background:${esc(customColor)}; border-color:rgba(15,23,42,0.28); border-left-color:rgba(15,23,42,0.55);${darkText ? " color:#f8fafc;" : ""}` : "";
+            const subStyle = darkText ? `style="color:#e2e8f0;"` : "";
+            const mtStyle = darkText
+              ? "display:inline-block;font-size:9px;font-weight:800;padding:0 4px;border-radius:3px;background:rgba(255,255,255,0.22);color:#fff;margin-left:3px;"
+              : "display:inline-block;font-size:9px;font-weight:800;padding:0 4px;border-radius:3px;background:rgba(15,118,110,0.14);color:#0f766e;margin-left:3px;";
+            const mtHtml = mtCnt ? `<span style="${mtStyle}">M:${mtCnt.m}회, T:${mtCnt.t}회</span>` : "";
+            colsHtml += `<div class="booking-card status-${esc(b.status)} ${firstCls} ${matchSearch ? "search-hit" : ""}" draggable="true" style="top:${item.startIdx * rowH + 1}px; height:${item.clampedSpan * rowH - 3}px; left:calc(${leftPct}% + 1px); width:calc(${widthPct}% - 2px); ${customStyle}" title="${esc(b.time)} ${esc(b.part)} ${esc(b.subItem || "")} · ${esc(b.chartNo)} ${esc(b.name)}${mtCnt ? ` (M:${mtCnt.m}회, T:${mtCnt.t}회)` : ""}" ondragstart="onCardDragStart(event, '${escJsAttr(b.id)}')" ondragend="onCardDragEnd(event)" onclick="event.stopPropagation(); onBookingCardClick('${escJsAttr(b.id)}')"><div class="chip-top"><span>${esc(titleTxt)}</span>${t1.showTags !== false ? `<span>${b.isFirst ? '<span class="tag-pill tag-first">첫</span>' : ''}${b.isSameDay ? '<span class="tag-pill tag-same">당</span>' : ''}</span>` : ''}</div><div class="chip-sub" ${subStyle}>${showSub ? `<span class="code-badge">${esc(b.subItem)}</span>` : ""}${t1.showStaff !== false && b.staff ? esc(b.staff) : ""}${mtHtml}</div>${(t1.showNote !== false && item.clampedSpan >= 2 && b.note) ? `<div class="chip-note" ${subStyle}>${esc(b.note)}</div>` : ""}</div>`;
           });
           colsHtml += `</div></div>`;
         });
@@ -2639,7 +2987,7 @@
 
     const cancelled = state.bookings.filter(b => b.date === date && b.status === "취소").sort((a, b) => a.time.localeCompare(b.time));
     document.getElementById("cancelCountBadge").textContent = `${cancelled.length}건`;
-    document.getElementById("cancelListBody").innerHTML = cancelled.length ? cancelled.map(b => `<div class="cancel-item" onclick="openBookingModal('${escJsAttr(b.id)}')"><div style="display:flex; justify-content:space-between; font-weight:800; margin-bottom:2px;"><span>${esc(b.time)} · ${esc(b.part)}</span><span style="color:var(--muted);">취소</span></div><div>${esc(b.chartNo)} <strong>${esc(b.name)}</strong>${b.subItem ? ` (${esc(b.subItem)})` : ""}</div>${b.note ? `<div style="color:var(--muted);">${esc(b.note)}</div>` : ""}</div>`).join("") : `<div class="empty-state" style="padding:14px 6px;">금일 취소자 없음</div>`;
+    document.getElementById("cancelListBody").innerHTML = cancelled.length ? cancelled.map(b => `<div class="cancel-item" draggable="true" title="드래그해 타임테이블 빈 칸에 놓으면 예약 복구 / 휴지통에 놓으면 삭제" ondragstart="onCardDragStart(event, '${escJsAttr(b.id)}')" ondragend="onCardDragEnd(event)" onclick="onBookingCardClick('${escJsAttr(b.id)}')"><div style="display:flex; justify-content:space-between; font-weight:800; margin-bottom:2px;"><span>${esc(b.time)} · ${esc(b.part)}</span><span style="color:var(--muted);">취소</span></div><div>${esc(b.chartNo)} <strong>${esc(b.name)}</strong>${b.subItem ? ` (${esc(b.subItem)})` : ""}</div>${b.note ? `<div style="color:var(--muted);">${esc(b.note)}</div>` : ""}</div>`).join("") : `<div class="empty-state" style="padding:14px 6px;">금일 취소자 없음<br/><span style="font-size:10px;">(예약을 여기로 드래그 가능)</span></div>`;
   }
 
   // ==================== TAB 2: DASHBOARD ====================
@@ -2919,6 +3267,7 @@
       document.getElementById("fStaff").value = b.staff || ""; document.getElementById("fNote").value = b.note || "";
       document.getElementById("fStatus").value = normalizeStatus(b.status);
       document.getElementById("fIsFirst").checked = !!b.isFirst; document.getElementById("fIsSameDay").checked = !!b.isSameDay;
+      setModalCardColor(b.cardColor || "");
       quickSec.style.display = "block"; delBtn.style.display = "inline-block"; addBtn.style.display = "inline-block"; saveBtn.textContent = "변경 (기존 이동)";
     } else {
       document.getElementById("bookingModalTitle").textContent = "새 예약 등록";
@@ -2928,6 +3277,7 @@
       document.getElementById("fPart").value = defaultPart; syncSubItems(); syncTimeOptions(presetTime || "10:00");
       const dept = getDeptByName(defaultPart); if (dept && dept.defaultStaff) document.getElementById("fStaff").value = dept.defaultStaff;
       document.getElementById("fStatus").value = "예약";
+      setModalCardColor("");
     }
     document.getElementById("bookingModal").classList.add("open");
     if (!editId) {
@@ -2967,7 +3317,17 @@
     let status = normalizeStatus(document.getElementById("fStatus").value), isFirst = document.getElementById("fIsFirst").checked;
     if (!time) { showAlert("휴무일이거나 예약 가능한 시간이 없습니다."); return; }
     if (isAddFrom) { if (!bookingStatusTouched && status !== "예약") status = "예약"; if (!bookingFirstTouched) isFirst = false; }
-    const rec = { id: isEdit ? editId : ("B" + Date.now() + "_" + Math.floor(Math.random() * 1000)), date, part, subItem, time, chartNo: document.getElementById("fChartNo").value.trim(), name: document.getElementById("fName").value.trim(), phone: document.getElementById("fPhone").value.trim(), staff: document.getElementById("fStaff").value, note: document.getElementById("fNote").value.trim(), status, isFirst, isSameDay: document.getElementById("fIsSameDay").checked };
+    const rec = {
+      id: isEdit ? editId : ("B" + Date.now() + "_" + Math.floor(Math.random() * 1000)),
+      date, part, subItem, time,
+      chartNo: document.getElementById("fChartNo").value.trim(),
+      name: document.getElementById("fName").value.trim(),
+      phone: document.getElementById("fPhone").value.trim(),
+      staff: document.getElementById("fStaff").value,
+      note: document.getElementById("fNote").value.trim(),
+      status, isFirst, isSameDay: document.getElementById("fIsSameDay").checked,
+      cardColor: document.getElementById("fCardColor").value || ""
+    };
     const span = getSlotSpan(part, subItem), excludeId = isEdit ? editId : null;
     if (status !== "취소" && state.settings.tab1.preventOverlap) {
       const overlaps = getOverlappingBookings(date, part, time, span, excludeId);
@@ -3195,6 +3555,7 @@
     if (!o || !n || o === n) return;
     state.bookings.forEach(b => { if (b.part === o) b.part = n; });
     const nb = {}; Object.entries(state.blocks || {}).forEach(([k, v]) => { const p = k.split("|"); nb[(p.length === 3 && p[1] === o) ? `${p[0]}|${n}|${p[2]}` : k] = v; }); state.blocks = nb;
+    const nc = {}; Object.entries(state.slotColors || {}).forEach(([k, v]) => { const p = k.split("|"); nc[(p.length === 3 && p[1] === o) ? `${p[0]}|${n}|${p[2]}` : k] = v; }); state.slotColors = nc;
     (state.settings.autoRules || []).forEach(r => { if (r.partName === o) r.partName = n; });
     (state.settings.tab1.bulkPresets || []).forEach(p => { if (p.target === o) p.target = n; });
     (state.settings.tab2.kpis || []).forEach(k => { if (Array.isArray(k.parts)) k.parts = k.parts.map(p => p === o ? n : p); if (Array.isArray(k.subItems)) k.subItems = k.subItems.map(s => s.startsWith(o + "||") ? n + "||" + s.slice(o.length + 2) : s); });
@@ -3260,15 +3621,15 @@
   function addAutoRule() { const dow = Number(document.getElementById("ruleDow").value), partName = document.getElementById("rulePart").value, allDay = document.getElementById("ruleAllDay").checked, start = document.getElementById("ruleStart").value || "14:00", end = document.getElementById("ruleEnd").value || "20:00", reason = document.getElementById("ruleReason").value.trim() || (allDay ? `${DAY_NAMES[dow]}요일 휴진` : "고정 마감"); if (!allDay && start >= end) { showAlert("종료 시간은 시작 시간 이후여야 합니다."); return; } state.settings.autoRules.push({ id: "r" + Date.now(), dow, partName, allDay, start, end, reason }); document.getElementById("ruleReason").value = ""; saveState(); renderSettingsAutoRules(); renderTimetable(); }
   function deleteAutoRule(id) { state.settings.autoRules = state.settings.autoRules.filter(r => r.id !== id); saveState(); renderSettingsAutoRules(); renderTimetable(); }
   function confirmResetSettingsOnly() { showConfirm("예약 데이터와 환자 정보는 그대로 두고, 병원 운영 설정만 기본값으로 복원할까요?", () => { state.settings = getDefaultSettings(); saveState(); applyThemeAndMeta(); renderSettingsTab(); renderAll(); showToast("운영 설정을 기본값으로 복원했습니다."); }, "운영 설정 복원"); }
-  function openClearBookingsModal() { showSafetyConfirm("모든 예약 내역, 수동 마감, 일일 공지를 삭제합니다.\n계속하려면 아래에 '초기화'를 입력하세요.", "초기화", () => { pushUndo("전체 예약 데이터 비우기", { syncAllBookings: true }); state.bookings = []; state.blocks = {}; state.notices = {}; saveState({ syncAllBookings: true }); renderAll(); showToast("전체 예약 데이터를 비웠습니다.", true); }, "전체 예약 비우기"); }
+  function openClearBookingsModal() { showSafetyConfirm("모든 예약 내역, 수동 마감, 칸 색칠, 일일 공지를 삭제합니다.\n계속하려면 아래에 '초기화'를 입력하세요.", "초기화", () => { pushUndo("전체 예약 데이터 비우기", { syncAllBookings: true }); state.bookings = []; state.blocks = {}; state.slotColors = {}; state.notices = {}; saveState({ syncAllBookings: true }); renderAll(); showToast("전체 예약 데이터를 비웠습니다.", true); }, "전체 예약 비우기"); }
 
   // ==================== EXPORT / BACKUP / RESTORE ====================
   function exportCSV(scope = "all") {
     const sel = getSelectedDate(); let list = state.bookings || [], suffix = "전체";
     if (scope === "day") { list = list.filter(b => b.date === sel); suffix = sel; }
     else if (scope === "month") { const ym = sel.slice(0, 7); list = list.filter(b => (b.date || "").startsWith(ym)); suffix = ym; }
-    const headers = ["예약일자","예약시간","부서/치료","세부종류","차트번호","환자명","연락처뒤4","담당자","상태","첫치료","당일","메모"];
-    const rows = list.map(b => [b.date,b.time,b.part,b.subItem||"",b.chartNo,b.name,b.phone,b.staff,b.status,b.isFirst?"Y":"",b.isSameDay?"Y":"",b.note].map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","));
+    const headers = ["예약일자","예약시간","부서/치료","세부종류","차트번호","환자명","연락처뒤4","담당자","상태","첫치료","당일","카드색상","메모"];
+    const rows = list.map(b => [b.date,b.time,b.part,b.subItem||"",b.chartNo,b.name,b.phone,b.staff,b.status,b.isFirst?"Y":"",b.isSameDay?"Y":"",b.cardColor||"",b.note].map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","));
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\uFEFF" + [headers.join(","), ...rows].join("\n")], { type: "text/csv;charset=utf-8;" })); a.download = `병원예약데이터_${suffix}_${getLocalDateStr(0)}.csv`; a.click();
     showToast(`엑셀(CSV) ${list.length}건을 내보냈습니다.`);
   }
@@ -3361,11 +3722,18 @@
     try {
       const settingsTab = document.getElementById("tab-settings");
       if (payload.type === "meta" && payload.data) {
-        state = normalizeState({ settings: payload.data.settings || state.settings, blocks: payload.data.blocks || state.blocks, notices: payload.data.notices || state.notices, patients: payload.data.patients || state.patients, bookings: state.bookings });
+        state = normalizeState({
+          settings: payload.data.settings || state.settings,
+          blocks: payload.data.blocks || state.blocks,
+          slotColors: payload.data.slotColors || state.slotColors,
+          notices: payload.data.notices || state.notices,
+          patients: payload.data.patients || state.patients,
+          bookings: state.bookings
+        });
         persistStateLocallyQuiet(); applyThemeAndMeta(); renderAll(); refreshOpenBookingModalSlots();
         if (settingsTab && settingsTab.classList.contains("active") && !settingsTab.contains(document.activeElement)) renderSettingsTab();
       } else if (payload.type === "bookings" && Array.isArray(payload.data)) {
-        state.bookings = payload.data.map(b => ({ ...b, status: normalizeStatus(b.status) }));
+        state.bookings = payload.data.map(b => ({ ...b, status: normalizeStatus(b.status), cardColor: b.cardColor || "" }));
         persistStateLocallyQuiet(); renderAll(); refreshOpenBookingModalSlots();
       }
       updateAutosaveLabel();
@@ -3400,6 +3768,17 @@
       window.addEventListener("storage", (ev) => {
         if (ev.key === STORAGE_KEY && ev.newValue) {
           try { const parsed = JSON.parse(ev.newValue); state = normalizeState(parsed); lastSavedTs = parsed._savedAt || Date.now(); applyThemeAndMeta(); renderAll(); updateAutosaveLabel(); } catch (err) {}
+        }
+      });
+
+      document.addEventListener("mouseup", () => {
+        if (!isPaintingDrag) return;
+        isPaintingDrag = false;
+        document.body.classList.remove("is-paint-painting");
+        if (paintStrokeChanged) {
+          paintStrokeChanged = false;
+          saveState({ skipMeta: false });
+          showToast(paintEraser ? "선택한 칸 색칠을 지웠습니다." : "선택한 칸을 색칠했습니다.", true);
         }
       });
 
@@ -3480,7 +3859,13 @@
         if (snap.exists()) {
           const d = snap.data();
           try {
-            const parsed = { settings: d.settingsJson ? JSON.parse(d.settingsJson) : null, blocks: d.blocksJson ? JSON.parse(d.blocksJson) : null, notices: d.noticesJson ? JSON.parse(d.noticesJson) : null, patients: d.patientsJson ? JSON.parse(d.patientsJson) : null };
+            const parsed = {
+              settings: d.settingsJson ? JSON.parse(d.settingsJson) : null,
+              blocks: d.blocksJson ? JSON.parse(d.blocksJson) : null,
+              slotColors: d.slotColorsJson ? JSON.parse(d.slotColorsJson) : null,
+              notices: d.noticesJson ? JSON.parse(d.noticesJson) : null,
+              patients: d.patientsJson ? JSON.parse(d.patientsJson) : null
+            };
             if (!snap.metadata.hasPendingWrites && typeof window.applyRemoteStateFromCloud === "function") window.applyRemoteStateFromCloud({ type: "meta", data: parsed });
           } catch (e) {}
         }
@@ -3493,7 +3878,7 @@
         snap.forEach((docSnap) => {
           const d = docSnap.data();
           if (d && d.roomId === activeRoomId && d.id) {
-            roomBookings.push({ id: d.id, date: d.date || "", time: d.time || "", part: d.part || "", subItem: d.subItem || "", chartNo: d.chartNo || "", name: d.name || "", phone: d.phone || "", staff: d.staff || "", note: d.note || "", status: d.status || "예약", isFirst: !!d.isFirst, isSameDay: !!d.isSameDay });
+            roomBookings.push({ id: d.id, date: d.date || "", time: d.time || "", part: d.part || "", subItem: d.subItem || "", chartNo: d.chartNo || "", name: d.name || "", phone: d.phone || "", staff: d.staff || "", note: d.note || "", status: d.status || "예약", isFirst: !!d.isFirst, isSameDay: !!d.isSameDay, cardColor: d.cardColor || "" });
           }
         });
         remoteBookingCount = roomBookings.length;
@@ -3513,8 +3898,14 @@
     if (!currentUser || !fbDb) return;
     try {
       await setDoc(doc(fbDb, "artifacts", activeAppId, "public", "data", "clinic_state", activeRoomId), {
-        roomId: activeRoomId, settingsJson: JSON.stringify(appState.settings || {}), blocksJson: JSON.stringify(appState.blocks || {}),
-        noticesJson: JSON.stringify(appState.notices || {}), patientsJson: JSON.stringify(appState.patients || {}), updatedAt: Date.now(), updatedBy: currentUser.uid
+        roomId: activeRoomId,
+        settingsJson: JSON.stringify(appState.settings || {}),
+        blocksJson: JSON.stringify(appState.blocks || {}),
+        slotColorsJson: JSON.stringify(appState.slotColors || {}),
+        noticesJson: JSON.stringify(appState.notices || {}),
+        patientsJson: JSON.stringify(appState.patients || {}),
+        updatedAt: Date.now(),
+        updatedBy: currentUser.uid
       });
       lastSyncTime = nowClockStr(); emitStatus("connected");
     } catch (err) { emitStatus("error", err.message || "설정 저장 오류"); }
@@ -3534,7 +3925,7 @@
         part: String(booking.part || ""), subItem: String(booking.subItem || ""), chartNo: String(booking.chartNo || ""),
         name: String(booking.name || ""), phone: String(booking.phone || ""), staff: String(booking.staff || ""),
         note: String(booking.note || ""), status: String(booking.status || "예약"), isFirst: !!booking.isFirst,
-        isSameDay: !!booking.isSameDay, updatedAt: Date.now(), updatedBy: currentUser.uid
+        isSameDay: !!booking.isSameDay, cardColor: String(booking.cardColor || ""), updatedAt: Date.now(), updatedBy: currentUser.uid
       });
       lastSyncTime = nowClockStr(); emitStatus("connected");
     } catch (err) { emitStatus("error", err.message || "예약 저장 동기화 오류"); }
