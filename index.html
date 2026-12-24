@@ -2103,6 +2103,7 @@
   const IDB_STORE = "app_state";
   const VALID_STATUSES = ["예약", "완료", "취소"];
   const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
+  const CLINIC_CROSS_PAIRS = ["1진료실", "2진료실"];
   const MAX_UNDO = 20;
 
   const BUILTIN_FIREBASE_CONFIG = {
@@ -2913,9 +2914,11 @@
     const booking = state.bookings.find(b => b.id === draggingBookingId); if (!booking) return;
     const date = getSelectedDate(), section = getDaySchedule(date).sections.find(s => s.id === secId); if (!section) return;
     const span = getPreviewSpanForMove(booking, part);
+    const excludeId = isCopy ? null : booking.id;
     const { overflows, blockedReason } = checkRangeConflict(date, section.slots, part, startIdx, span);
-    const overlaps = state.settings.tab1.preventOverlap ? getOverlappingBookings(date, part, time, span, isCopy ? null : booking.id) : [];
-    const cls = (overflows || blockedReason || overlaps.length > 0) ? "drop-warn" : (isCopy ? "drop-copy" : "drop-valid");
+    const overlaps = state.settings.tab1.preventOverlap ? getOverlappingBookings(date, part, time, span, excludeId) : [];
+    const dupWarnings = findDuplicatePatientWarnings(date, part, booking.chartNo, booking.name, booking.phone, excludeId);
+    const cls = (overflows || blockedReason || overlaps.length > 0 || dupWarnings.length > 0) ? "drop-warn" : (isCopy ? "drop-copy" : "drop-valid");
     clearDropHighlights();
     const colEl = cell.parentElement;
     for (let i = startIdx; i < Math.min(startIdx + span, section.slots.length); i++) colEl.querySelector(`.slot-cell[data-idx="${i}"]`)?.classList.add(cls);
@@ -2957,15 +2960,23 @@
     if (!isCopy && booking.status !== "취소" && booking.part === targetPart && booking.time === targetTime) return;
     const date = getSelectedDate(), section = getDaySchedule(date).sections.find(s => s.id === secId); if (!section) return;
     const span = getPreviewSpanForMove(booking, targetPart);
+    const excludeId = isCopy ? null : booking.id;
     if (state.settings.tab1.preventOverlap) {
-      const overlaps = getOverlappingBookings(date, targetPart, targetTime, span, isCopy ? null : booking.id);
+      const overlaps = getOverlappingBookings(date, targetPart, targetTime, span, excludeId);
       if (overlaps.length > 0) { showAlert(`[${targetPart} ${targetTime}] 시간대에 이미 예약(${overlaps.map(x => `${x.name}(${x.time})`).join(", ")})이 차 있어 ${isCopy ? "추가" : "이동"}할 수 없습니다.`, "예약 중복 차단"); return; }
     }
     const { overflows, blockedReason } = checkRangeConflict(date, section.slots, targetPart, startIdx, span);
+    const dupWarnings = findDuplicatePatientWarnings(date, targetPart, booking.chartNo, booking.name, booking.phone, excludeId);
     const runAction = () => isCopy ? executeCardCopy(booking, targetPart, targetTime) : executeCardMove(booking, targetPart, targetTime);
     const lbl = isCopy ? "복사 추가" : (booking.status === "취소" ? "복구 이동" : "이동");
-    if (blockedReason) { showConfirm(`[${targetPart} ${targetTime}] 구간에 "${blockedReason}" 마감 시간대가 포함되어 있습니다. 그래도 ${lbl}할까요?`, runAction, `마감 구간 ${lbl} 확인`); return; }
-    if (overflows) { showConfirm(`선택한 시간(${targetTime})이 해당 진료 세션 종료 시각을 초과합니다. 그래도 ${lbl}할까요?`, runAction, `시간 초과 ${lbl} 확인`); return; }
+
+    const confirmMsgs = [...dupWarnings];
+    if (blockedReason) confirmMsgs.push(`⛔ [${targetPart} ${targetTime}] 구간에 "${blockedReason}" 마감 시간대가 포함되어 있습니다.`);
+    if (overflows) confirmMsgs.push(`⛔ 선택한 시간(${targetTime})이 해당 진료 세션 종료 시각을 초과합니다.`);
+    if (confirmMsgs.length) {
+      showConfirm(`${confirmMsgs.join("\n\n")}\n\n그래도 ${lbl}할까요?`, runAction, dupWarnings.length ? `예약 중복 · ${lbl} 확인` : `${lbl} 확인`);
+      return;
+    }
     runAction();
   }
 
@@ -3256,7 +3267,7 @@
     updateBookingSlotHint();
   }
 
-  // ==================== BOOKING MODAL & CANCELLED DUPLICATE PREVENTION ====================
+  // ==================== BOOKING MODAL, DUPLICATE WARNINGS & CANCELLED RESTORE ====================
   function populatePartSelect(selId, includeGroups = false) {
     let html = includeGroups ? `<option value="ALL">전 부서 (진료실 + 모든 치료실)</option><option value="CLINIC_ALL">진료실 전체</option><option value="THERAPY_ALL">치료실 전체</option>` : "";
     html += getAllDepartments().map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join("");
@@ -3294,23 +3305,59 @@
     updateBookingSlotHint();
   }
 
-  function findCancelledBookingOnDate(date, part, time, chartNo, name = "", phone = "", excludeId = null) {
-    if (!date) return null;
+  function isSamePatient(b, chartNo, name = "", phone = "") {
     const cNo = String(chartNo || "").trim().toLowerCase();
     const nm = String(name || "").trim().toLowerCase();
     const ph = String(phone || "").trim();
-    if (!cNo && !nm) return null;
+    if (!cNo && !nm) return false;
+    const bNo = String(b.chartNo || "").trim().toLowerCase();
+    if (cNo && bNo) return bNo === cNo;
+    if (cNo && !bNo) return false;
+    const bNm = String(b.name || "").trim().toLowerCase();
+    const bPh = String(b.phone || "").trim();
+    if (!nm || bNm !== nm) return false;
+    return (!ph || !bPh || ph === bPh);
+  }
 
-    const candidates = (state.bookings || []).filter(b => {
-      if (b.id === excludeId || b.date !== date || b.status !== "취소") return false;
-      const bNo = String(b.chartNo || "").trim().toLowerCase();
-      if (cNo && bNo) return bNo === cNo;
-      if (cNo && !bNo) return false;
-      const bNm = String(b.name || "").trim().toLowerCase();
-      const bPh = String(b.phone || "").trim();
-      if (!nm || bNm !== nm) return false;
-      return (!ph || !bPh || ph === bPh);
-    });
+  function findDuplicatePatientWarnings(date, part, chartNo, name = "", phone = "", excludeId = null) {
+    if (!date || !part) return [];
+    const activeSamePatient = (state.bookings || []).filter(b =>
+      b.id !== excludeId &&
+      b.date === date &&
+      b.status !== "취소" &&
+      isSamePatient(b, chartNo, name, phone)
+    );
+    if (!activeSamePatient.length) return [];
+
+    const warnings = [];
+    const displayName = String(name || activeSamePatient[0].name || "").trim() || "해당";
+    const displayChart = String(chartNo || activeSamePatient[0].chartNo || "").trim();
+    const patientLabel = displayChart ? `${displayChart} ${displayName}` : displayName;
+
+    // 기능 1번: 1진료실 ↔ 2진료실 교차 중복 경고
+    if (CLINIC_CROSS_PAIRS.includes(part)) {
+      const otherClinicHits = activeSamePatient.filter(b => CLINIC_CROSS_PAIRS.includes(b.part) && b.part !== part);
+      if (otherClinicHits.length) {
+        const info = otherClinicHits.map(b => `${b.part} ${b.time}(${b.status})`).join(", ");
+        warnings.push(`⚠️ [1·2진료실 중복] ${patientLabel} 환자는 이미 다른 진료실에 예약되어 있습니다: ${info}`);
+      }
+    }
+
+    // 기능 2번: 각 열(부서) 내 동일 환자 중복 경고
+    const sameColHits = activeSamePatient.filter(b => b.part === part);
+    if (sameColHits.length) {
+      const info = sameColHits.map(b => `${b.time}(${b.status})`).join(", ");
+      warnings.push(`⚠️ [같은 열 중복] ${patientLabel} 환자는 이미 [${part}] 열에 예약되어 있습니다: ${info}`);
+    }
+
+    return warnings;
+  }
+
+  function findCancelledBookingOnDate(date, part, time, chartNo, name = "", phone = "", excludeId = null) {
+    if (!date) return null;
+    const candidates = (state.bookings || []).filter(b =>
+      b.id !== excludeId && b.date === date && b.status === "취소" && isSamePatient(b, chartNo, name, phone)
+    );
     if (!candidates.length) return null;
     return (
       candidates.find(b => b.part === part && b.time === time) ||
@@ -3329,10 +3376,12 @@
     const statusVal = document.getElementById("fStatus").value;
     const chartNo = document.getElementById("fChartNo").value, name = document.getElementById("fName").value, phone = document.getElementById("fPhone").value;
     const matchedCancelled = (!editId && statusVal !== "취소") ? findCancelledBookingOnDate(date, part, time, chartNo, name, phone, editId) : null;
+    const dupWarnings = (statusVal !== "취소") ? findDuplicatePatientWarnings(date, part, chartNo, name, phone, editId) : [];
 
     wrap.style.display = "block";
     if (blk) { box.className = "slot-status-hint busy"; box.textContent = `⛔ 선택한 시간(${time})은 "${blk.reason}" 마감 상태입니다.`; }
     else if (otherOverlaps.length) { box.className = "slot-status-hint busy"; const info = otherOverlaps.map(x => `${x.name}(${x.time}, ${x.subItem || ""})`).join(", "); box.textContent = state.settings.tab1.preventOverlap ? `🚫 이미 다른 예약이 차 있는 시간입니다: ${info}` : `⚠️ 동시간 기존 예약 있음: ${info}`; }
+    else if (dupWarnings.length) { box.className = "slot-status-hint busy"; box.textContent = dupWarnings.join(" / ") + (matchedCancelled ? " (저장 시 취소 건 이동 처리)" : ""); }
     else if (hitsOrigOnly) { box.className = "slot-status-hint ok"; box.textContent = state.settings.tab1.preventOverlap ? `ℹ️ 현재 예약 칸(${time})입니다. [변경]은 내용 수정, [추가]는 다른 날짜·시간 선택 후 눌러주세요.` : `✅ 현재 예약 칸(${time})입니다. [변경]은 내용 수정, [추가]는 동시간 중복 추가됩니다.`; }
     else if (matchedCancelled) { box.className = "slot-status-hint ok"; box.textContent = `↩️ 취소자 현황에 [${matchedCancelled.time} · ${matchedCancelled.part}] 취소 내역이 있습니다. 저장 시 새로 추가하지 않고 이 예약칸(${time})으로 이동합니다.`; }
     else if (editId) { box.className = "slot-status-hint ok"; box.textContent = `✅ 빈 시간(${time} · ${span * 10}분) — [변경] 시 이 칸으로 이동, [추가] 시 기존 유지+새 칸에 추가`; }
@@ -3370,6 +3419,7 @@
       document.getElementById("fIsFirst").checked = !!b.isFirst; document.getElementById("fIsSameDay").checked = !!b.isSameDay;
       setModalCardColor(b.cardColor || "");
       quickSec.style.display = "block"; delBtn.style.display = "inline-block"; addBtn.style.display = "inline-block"; saveBtn.textContent = "변경 (기존 이동)";
+      updateBookingSlotHint();
     } else {
       document.getElementById("bookingModalTitle").textContent = "새 예약 등록";
       origInfo.style.display = "none"; quickSec.style.display = "none"; delBtn.style.display = "none"; addBtn.style.display = "none"; saveBtn.textContent = "저장하기";
@@ -3389,9 +3439,19 @@
   function instantStatus(newStatus) {
     const b = state.bookings.find(x => x.id === document.getElementById("editId").value); if (!b) return;
     if (b.status === newStatus) { closeModal("bookingModal"); return; }
-    pushUndo(`${b.name} 상태 변경(${newStatus})`, { skipMeta: true, booking: deepClone(b) });
-    b.status = newStatus; saveState({ skipMeta: true, booking: b }); closeModal("bookingModal"); renderAll();
-    showToast(newStatus === "취소" ? `${b.name}님 예약이 취소되어 우측 취소자 현황으로 이동했습니다.` : `${b.name}님 예약 상태를 '${newStatus}'(으)로 변경했습니다.`, true);
+    const applyChange = () => {
+      pushUndo(`${b.name} 상태 변경(${newStatus})`, { skipMeta: true, booking: deepClone(b) });
+      b.status = newStatus; saveState({ skipMeta: true, booking: b }); closeModal("bookingModal"); renderAll();
+      showToast(newStatus === "취소" ? `${b.name}님 예약이 취소되어 우측 취소자 현황으로 이동했습니다.` : `${b.name}님 예약 상태를 '${newStatus}'(으)로 변경했습니다.`, true);
+    };
+    if (b.status === "취소" && newStatus !== "취소") {
+      const dupWarnings = findDuplicatePatientWarnings(b.date, b.part, b.chartNo, b.name, b.phone, b.id);
+      if (dupWarnings.length) {
+        showConfirm(`${dupWarnings.join("\n\n")}\n\n그래도 '${newStatus}' 상태로 복구할까요?`, applyChange, "예약 중복 경고");
+        return;
+      }
+    }
+    applyChange();
   }
 
   function commitBookingSave(rec, targetEditId, actionMode) {
@@ -3446,10 +3506,20 @@
       const overlaps = getOverlappingBookings(date, part, time, span, excludeId);
       if (overlaps.length > 0) { showAlert(`[${part} ${time}] 시간대에 이미 예약(${overlaps.map(x => `${x.name}(${x.time})`).join(", ")})이 차 있어 진행할 수 없습니다.`, "예약 중복 차단"); return; }
     }
+
+    const confirmMsgs = [];
+    if (status !== "취소") {
+      const dupWarnings = findDuplicatePatientWarnings(date, part, chartNo, name, phone, excludeId);
+      if (dupWarnings.length) confirmMsgs.push(...dupWarnings);
+    }
     const sec = getDaySchedule(date).sections.find(s => s.slots.includes(time));
     if (sec && status !== "취소") {
       const { blockedReason } = checkRangeConflict(date, sec.slots, part, sec.slots.indexOf(time), span);
-      if (blockedReason) { showConfirm(`[${part} ${time}] 구간에 "${blockedReason}" 마감 시간대가 포함되어 있습니다. 그래도 저장할까요?`, () => commitBookingSave(rec, excludeId, effectiveAction), "마감 구간 등록 확인"); return; }
+      if (blockedReason) confirmMsgs.push(`⛔ [${part} ${time}] 구간에 "${blockedReason}" 마감 시간대가 포함되어 있습니다.`);
+    }
+    if (confirmMsgs.length) {
+      showConfirm(`${confirmMsgs.join("\n\n")}\n\n그래도 저장할까요?`, () => commitBookingSave(rec, excludeId, effectiveAction), "예약 중복 · 주의 경고");
+      return;
     }
     commitBookingSave(rec, excludeId, effectiveAction);
   }
