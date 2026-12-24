@@ -552,6 +552,7 @@
     .tag-pill { font-size: 9px; font-weight: 800; padding: 0 3px; border-radius: 3px; color: #fff; flex-shrink: 0; }
     .tag-first { background: #ca8a04; }
     .tag-same { background: #0f766e; }
+    .tag-odati { background: #7c3aed; }
     .code-badge {
       display: inline-block;
       font-size: 10px;
@@ -1070,7 +1071,7 @@
     .form-field { display: flex; flex-direction: column; gap: 4px; }
     .form-field.full { grid-column: 1 / -1; }
     .form-field label { font-size: 11px; font-weight: 800; color: var(--muted); }
-    .check-row { display: flex; gap: 14px; align-items: center; padding: 6px 0; font-weight: 700; font-size: 12px; flex-wrap: wrap; }
+    .check-row { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-weight: 700; font-size: 12px; flex-wrap: wrap; }
     .quick-status-bar {
       display: flex;
       flex-wrap: wrap;
@@ -1554,6 +1555,7 @@
           <div class="check-row">
             <label><input type="checkbox" id="fIsFirst" onchange="bookingFirstTouched = true" /> 첫치료(노랑)</label>
             <label><input type="checkbox" id="fIsSameDay" /> 당일(당)</label>
+            <label><input type="checkbox" id="fIsOdati" /> 오다티</label>
           </div>
         </div>
         <div class="form-field full">
@@ -1712,7 +1714,7 @@
         <label class="check-item"><input type="checkbox" id="t1ShowSubItem" /> 세부종류 코드 표시</label>
         <label class="check-item"><input type="checkbox" id="t1ShowStaff" /> 담당자 표시</label>
         <label class="check-item"><input type="checkbox" id="t1ShowNote" /> 메모 표시</label>
-        <label class="check-item"><input type="checkbox" id="t1ShowTags" /> 첫치료/당일 태그 표시</label>
+        <label class="check-item"><input type="checkbox" id="t1ShowTags" /> 첫치료/당일/오다티 태그 표시</label>
         <label class="check-item"><input type="checkbox" id="t1ShowCancelPanel" /> 우측 취소자 현황 패널</label>
         <label class="check-item"><input type="checkbox" id="t1ShowNoticeBar" /> 금일 공지 바 표시</label>
         <label class="check-item"><input type="checkbox" id="t1ShowNowLine" /> 현재 시각 빨간선 표시</label>
@@ -2354,7 +2356,7 @@
       tab2: { revisitThreshold: (rs.tab2 && rs.tab2.revisitThreshold) || def.tab2.revisitThreshold, kpis: (rs.tab2 && Array.isArray(rs.tab2.kpis)) ? rs.tab2.kpis : def.tab2.kpis, widgets: (rs.tab2 && Array.isArray(rs.tab2.widgets)) ? rs.tab2.widgets : def.tab2.widgets },
       tab3: { ...def.tab3, ...(rs.tab3 || {}), selectedColumns: (rs.tab3 && Array.isArray(rs.tab3.selectedColumns)) ? rs.tab3.selectedColumns : [] }
     };
-    const bookings = Array.isArray(raw.bookings) ? raw.bookings.map(b => ({ ...b, status: normalizeStatus(b.status), cardColor: b.cardColor || "" })) : [];
+    const bookings = Array.isArray(raw.bookings) ? raw.bookings.map(b => ({ ...b, status: normalizeStatus(b.status), isOdati: !!b.isOdati, cardColor: b.cardColor || "" })) : [];
     const slotColors = (raw.slotColors && typeof raw.slotColors === "object" && !Array.isArray(raw.slotColors)) ? raw.slotColors : {};
     return {
       settings: mergedSettings,
@@ -2945,7 +2947,7 @@
       if (!validSubs.includes(subItem)) subItem = validSubs[0] || "";
       if (dept && dept.defaultStaff) staff = dept.defaultStaff;
     }
-    const copyRec = { id: "B" + Date.now() + "_" + Math.floor(Math.random() * 1000), date: getSelectedDate(), part: targetPart, subItem, time: targetTime, chartNo: booking.chartNo || "", name: booking.name || "", phone: booking.phone || "", staff, note: booking.note || "", status: "예약", isFirst: false, isSameDay: !!booking.isSameDay, cardColor: booking.cardColor || "" };
+    const copyRec = { id: "B" + Date.now() + "_" + Math.floor(Math.random() * 1000), date: getSelectedDate(), part: targetPart, subItem, time: targetTime, chartNo: booking.chartNo || "", name: booking.name || "", phone: booking.phone || "", staff, note: booking.note || "", status: "예약", isFirst: false, isSameDay: !!booking.isSameDay, isOdati: !!booking.isOdati, cardColor: booking.cardColor || "" };
     pushUndo(`${copyRec.name} 예약 복사 추가`, { skipMeta: true, deletedBookingId: copyRec.id });
     state.bookings.push(copyRec); saveState({ skipMeta: true, booking: copyRec }); renderAll();
     showToast(`기존 예약 유지 + ${copyRec.name}님 예약이 [${targetPart} ${targetTime}]에 추가되었습니다.`, true);
@@ -3051,7 +3053,8 @@
               ? "display:inline-block;font-size:9px;font-weight:800;padding:0 4px;border-radius:3px;background:rgba(255,255,255,0.22);color:#fff;margin-left:3px;"
               : "display:inline-block;font-size:9px;font-weight:800;padding:0 4px;border-radius:3px;background:rgba(15,118,110,0.14);color:#0f766e;margin-left:3px;";
             const mtHtml = mtCnt ? `<span style="${mtStyle}">M:${mtCnt.m}회, T:${mtCnt.t}회</span>` : "";
-            colsHtml += `<div class="booking-card status-${esc(b.status)} ${firstCls} ${matchSearch ? "search-hit" : ""}" draggable="true" style="top:${item.startIdx * rowH + 1}px; height:${item.clampedSpan * rowH - 3}px; left:calc(${leftPct}% + 1px); width:calc(${widthPct}% - 2px); ${customStyle}" title="${esc(b.time)} ${esc(b.part)} ${esc(b.subItem || "")} · ${esc(b.chartNo)} ${esc(b.name)}${mtCnt ? ` (M:${mtCnt.m}회, T:${mtCnt.t}회)` : ""}" ondragstart="onCardDragStart(event, '${escJsAttr(b.id)}')" ondragend="onCardDragEnd(event)" onclick="event.stopPropagation(); onBookingCardClick('${escJsAttr(b.id)}')"><div class="chip-top"><span>${esc(titleTxt)}</span>${t1.showTags !== false ? `<span>${b.isFirst ? '<span class="tag-pill tag-first">첫</span>' : ''}${b.isSameDay ? '<span class="tag-pill tag-same">당</span>' : ''}</span>` : ''}</div><div class="chip-sub" ${subStyle}>${showSub ? `<span class="code-badge">${esc(b.subItem)}</span>` : ""}${t1.showStaff !== false && b.staff ? esc(b.staff) : ""}${mtHtml}</div>${(t1.showNote !== false && item.clampedSpan >= 2 && b.note) ? `<div class="chip-note" ${subStyle}>${esc(b.note)}</div>` : ""}</div>`;
+            const tagsHtml = t1.showTags !== false ? `<span style="display:inline-flex;gap:2px;flex-shrink:0;">${b.isFirst ? '<span class="tag-pill tag-first">첫</span>' : ''}${b.isSameDay ? '<span class="tag-pill tag-same">당</span>' : ''}${b.isOdati ? '<span class="tag-pill tag-odati">오다티</span>' : ''}</span>` : "";
+            colsHtml += `<div class="booking-card status-${esc(b.status)} ${firstCls} ${matchSearch ? "search-hit" : ""}" draggable="true" style="top:${item.startIdx * rowH + 1}px; height:${item.clampedSpan * rowH - 3}px; left:calc(${leftPct}% + 1px); width:calc(${widthPct}% - 2px); ${customStyle}" title="${esc(b.time)} ${esc(b.part)} ${esc(b.subItem || "")} · ${esc(b.chartNo)} ${esc(b.name)}${b.isOdati ? " · 오다티" : ""}${mtCnt ? ` (M:${mtCnt.m}회, T:${mtCnt.t}회)` : ""}" ondragstart="onCardDragStart(event, '${escJsAttr(b.id)}')" ondragend="onCardDragEnd(event)" onclick="event.stopPropagation(); onBookingCardClick('${escJsAttr(b.id)}')"><div class="chip-top"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${esc(titleTxt)}</span>${tagsHtml}</div><div class="chip-sub" ${subStyle}>${showSub ? `<span class="code-badge">${esc(b.subItem)}</span>` : ""}${t1.showStaff !== false && b.staff ? esc(b.staff) : ""}${mtHtml}</div>${(t1.showNote !== false && item.clampedSpan >= 2 && b.note) ? `<div class="chip-note" ${subStyle}>${esc(b.note)}</div>` : ""}</div>`;
           });
           colsHtml += `</div></div>`;
         });
@@ -3065,7 +3068,7 @@
 
     const cancelled = state.bookings.filter(b => b.date === date && b.status === "취소").sort((a, b) => a.time.localeCompare(b.time));
     document.getElementById("cancelCountBadge").textContent = `${cancelled.length}건`;
-    document.getElementById("cancelListBody").innerHTML = cancelled.length ? cancelled.map(b => `<div class="cancel-item" draggable="true" title="드래그해 타임테이블 빈 칸에 놓으면 예약 복구 / 휴지통에 놓으면 삭제" ondragstart="onCardDragStart(event, '${escJsAttr(b.id)}')" ondragend="onCardDragEnd(event)" onclick="onBookingCardClick('${escJsAttr(b.id)}')"><div style="display:flex; justify-content:space-between; font-weight:800; margin-bottom:2px;"><span>${esc(b.time)} · ${esc(b.part)}</span><span style="color:var(--muted);">취소</span></div><div>${esc(b.chartNo)} <strong>${esc(b.name)}</strong>${b.subItem ? ` (${esc(b.subItem)})` : ""}</div>${b.note ? `<div style="color:var(--muted);">${esc(b.note)}</div>` : ""}</div>`).join("") : `<div class="empty-state" style="padding:14px 6px;">금일 취소자 없음<br/><span style="font-size:10px;">(예약을 여기로 드래그 가능)</span></div>`;
+    document.getElementById("cancelListBody").innerHTML = cancelled.length ? cancelled.map(b => `<div class="cancel-item" draggable="true" title="드래그해 타임테이블 빈 칸에 놓으면 예약 복구 / 휴지통에 놓으면 삭제" ondragstart="onCardDragStart(event, '${escJsAttr(b.id)}')" ondragend="onCardDragEnd(event)" onclick="onBookingCardClick('${escJsAttr(b.id)}')"><div style="display:flex; justify-content:space-between; font-weight:800; margin-bottom:2px;"><span>${esc(b.time)} · ${esc(b.part)}</span><span style="color:var(--muted);">취소</span></div><div>${esc(b.chartNo)} <strong>${esc(b.name)}</strong>${b.subItem ? ` (${esc(b.subItem)})` : ""}${b.isOdati ? ` <span class="tag-pill tag-odati">오다티</span>` : ""}</div>${b.note ? `<div style="color:var(--muted);">${esc(b.note)}</div>` : ""}</div>`).join("") : `<div class="empty-state" style="padding:14px 6px;">금일 취소자 없음<br/><span style="font-size:10px;">(예약을 여기로 드래그 가능)</span></div>`;
   }
 
   // ==================== TAB 2: DASHBOARD ====================
@@ -3417,6 +3420,7 @@
       document.getElementById("fStaff").value = b.staff || ""; document.getElementById("fNote").value = b.note || "";
       document.getElementById("fStatus").value = normalizeStatus(b.status);
       document.getElementById("fIsFirst").checked = !!b.isFirst; document.getElementById("fIsSameDay").checked = !!b.isSameDay;
+      document.getElementById("fIsOdati").checked = !!b.isOdati;
       setModalCardColor(b.cardColor || "");
       quickSec.style.display = "block"; delBtn.style.display = "inline-block"; addBtn.style.display = "inline-block"; saveBtn.textContent = "변경 (기존 이동)";
       updateBookingSlotHint();
@@ -3428,6 +3432,7 @@
       document.getElementById("fPart").value = defaultPart; syncSubItems(); syncTimeOptions(presetTime || "10:00");
       const dept = getDeptByName(defaultPart); if (dept && dept.defaultStaff) document.getElementById("fStaff").value = dept.defaultStaff;
       document.getElementById("fStatus").value = "예약";
+      document.getElementById("fIsOdati").checked = false;
       setModalCardColor("");
     }
     document.getElementById("bookingModal").classList.add("open");
@@ -3487,7 +3492,7 @@
 
     let matchedCancelled = null;
     if ((action === "new" || action === "add") && status !== "취소") {
-      matchedCancelled = findCancelledBookingOnDate(date, part, time, chartNo, name, phone, null);
+      matchedCancelled = findCancelledBookingOnDate(date, part, time, chartNo, name, phone, isAddFrom ? editId : null);
     }
     const targetEditId = isEdit ? editId : (matchedCancelled ? matchedCancelled.id : null);
     const effectiveAction = (!isEdit && matchedCancelled) ? "restore" : action;
@@ -3499,6 +3504,7 @@
       staff: document.getElementById("fStaff").value,
       note: document.getElementById("fNote").value.trim(),
       status, isFirst, isSameDay: document.getElementById("fIsSameDay").checked,
+      isOdati: document.getElementById("fIsOdati").checked,
       cardColor: document.getElementById("fCardColor").value || ""
     };
     const span = getSlotSpan(part, subItem), excludeId = targetEditId;
@@ -3811,8 +3817,8 @@
     const sel = getSelectedDate(); let list = state.bookings || [], suffix = "전체";
     if (scope === "day") { list = list.filter(b => b.date === sel); suffix = sel; }
     else if (scope === "month") { const ym = sel.slice(0, 7); list = list.filter(b => (b.date || "").startsWith(ym)); suffix = ym; }
-    const headers = ["예약일자","예약시간","부서/치료","세부종류","차트번호","환자명","연락처뒤4","담당자","상태","첫치료","당일","카드색상","메모"];
-    const rows = list.map(b => [b.date,b.time,b.part,b.subItem||"",b.chartNo,b.name,b.phone,b.staff,b.status,b.isFirst?"Y":"",b.isSameDay?"Y":"",b.cardColor||"",b.note].map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","));
+    const headers = ["예약일자","예약시간","부서/치료","세부종류","차트번호","환자명","연락처뒤4","담당자","상태","첫치료","당일","오다티","카드색상","메모"];
+    const rows = list.map(b => [b.date,b.time,b.part,b.subItem||"",b.chartNo,b.name,b.phone,b.staff,b.status,b.isFirst?"Y":"",b.isSameDay?"Y":"",b.isOdati?"Y":"",b.cardColor||"",b.note].map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","));
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\uFEFF" + [headers.join(","), ...rows].join("\n")], { type: "text/csv;charset=utf-8;" })); a.download = `병원예약데이터_${suffix}_${getLocalDateStr(0)}.csv`; a.click();
     showToast(`엑셀(CSV) ${list.length}건을 내보냈습니다.`);
   }
@@ -3931,7 +3937,7 @@
         persistStateLocallyQuiet();
         renderTimetable();
       } else if (payload.type === "bookings" && Array.isArray(payload.data)) {
-        state.bookings = payload.data.map(b => ({ ...b, status: normalizeStatus(b.status), cardColor: b.cardColor || "" }));
+        state.bookings = payload.data.map(b => ({ ...b, status: normalizeStatus(b.status), isOdati: !!b.isOdati, cardColor: b.cardColor || "" }));
         persistStateLocallyQuiet(); renderAll(); refreshOpenBookingModalSlots();
       }
       updateAutosaveLabel();
@@ -3951,6 +3957,11 @@
 
   function initApp() {
     try {
+      const odatiChk = document.getElementById("fIsOdati");
+      if (odatiChk && odatiChk.nextSibling && odatiChk.nextSibling.nodeType === 3) {
+        odatiChk.nextSibling.textContent = " 오다티";
+      }
+
       loadState();
       applyThemeAndMeta();
       updateUndoButton();
@@ -4158,7 +4169,7 @@
         snap.forEach((docSnap) => {
           const d = docSnap.data();
           if (d && d.roomId === activeRoomId && d.id) {
-            roomBookings.push({ id: d.id, date: d.date || "", time: d.time || "", part: d.part || "", subItem: d.subItem || "", chartNo: d.chartNo || "", name: d.name || "", phone: d.phone || "", staff: d.staff || "", note: d.note || "", status: d.status || "예약", isFirst: !!d.isFirst, isSameDay: !!d.isSameDay, cardColor: d.cardColor || "" });
+            roomBookings.push({ id: d.id, date: d.date || "", time: d.time || "", part: d.part || "", subItem: d.subItem || "", chartNo: d.chartNo || "", name: d.name || "", phone: d.phone || "", staff: d.staff || "", note: d.note || "", status: d.status || "예약", isFirst: !!d.isFirst, isSameDay: !!d.isSameDay, isOdati: !!d.isOdati, cardColor: d.cardColor || "" });
           }
         });
         remoteBookingCount = roomBookings.length;
@@ -4221,7 +4232,7 @@
         part: String(booking.part || ""), subItem: String(booking.subItem || ""), chartNo: String(booking.chartNo || ""),
         name: String(booking.name || ""), phone: String(booking.phone || ""), staff: String(booking.staff || ""),
         note: String(booking.note || ""), status: String(booking.status || "예약"), isFirst: !!booking.isFirst,
-        isSameDay: !!booking.isSameDay, cardColor: String(booking.cardColor || ""), updatedAt: Date.now(), updatedBy: currentUser.uid
+        isSameDay: !!booking.isSameDay, isOdati: !!booking.isOdati, cardColor: String(booking.cardColor || ""), updatedAt: Date.now(), updatedBy: currentUser.uid
       });
       lastSyncTime = nowClockStr(); emitStatus("connected");
     } catch (err) { emitStatus("error", err.message || "예약 저장 동기화 오류"); }
